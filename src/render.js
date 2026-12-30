@@ -201,11 +201,55 @@ export function renderBar(
   fillColor,
   trackColor,
   glyphs = { filled: "▰", empty: "▱" },
-  colorLevel = "truecolor"
+  colorLevel = "truecolor",
+  pacing = null
 ) {
   const clamped = Math.max(0, Math.min(100, pct));
   const filledCount = Math.round((clamped / 100) * width);
   const emptyCount = Math.max(0, width - filledCount);
+
+  if (
+    colorLevel !== "none" &&
+    pacing &&
+    typeof pacing.expectedPct === "number" &&
+    Number.isFinite(pacing.expectedPct) &&
+    pacing.elapsedColor
+  ) {
+    const clampedExpected = Math.max(0, Math.min(100, pacing.expectedPct));
+    const expectedCount = Math.max(0, Math.min(width, Math.round((clampedExpected / 100) * width)));
+    const overColor = pacing.overColor || fillColor;
+
+    let out = "";
+    if (filledCount <= expectedCount) {
+      const elapsedUnused = expectedCount - filledCount;
+      const futureEmpty = width - expectedCount;
+      if (filledCount > 0) {
+        out += style(glyphs.filled.repeat(filledCount), { color: fillColor, colorLevel });
+      }
+      if (elapsedUnused > 0) {
+        out += style(glyphs.filled.repeat(elapsedUnused), {
+          color: pacing.elapsedColor,
+          colorLevel,
+        });
+      }
+      if (futureEmpty > 0) {
+        out += style(glyphs.empty.repeat(futureEmpty), { color: trackColor, colorLevel });
+      }
+    } else {
+      const aheadCount = filledCount - expectedCount;
+      if (expectedCount > 0) {
+        out += style(glyphs.filled.repeat(expectedCount), { color: fillColor, colorLevel });
+      }
+      if (aheadCount > 0) {
+        out += style(glyphs.filled.repeat(aheadCount), { color: overColor, colorLevel });
+      }
+      if (emptyCount > 0) {
+        out += style(glyphs.empty.repeat(emptyCount), { color: trackColor, colorLevel });
+      }
+    }
+    return out;
+  }
+
   const filledStr = glyphs.filled.repeat(filledCount);
   const emptyStr = glyphs.empty.repeat(emptyCount);
   return (
@@ -276,7 +320,23 @@ function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compact
   const barColor = severityColor || theme.ok;
 
   const label = paint(bucket.displayLabel, { color: theme.label });
-  const bar = renderBar(bucket.usedPct, config.barWidth, barColor, theme.track, glyphs, colorLevel);
+  const overColor = isCrit ? theme.crit : isWarn ? theme.crit : theme.warn;
+  const pacing =
+    config.fields.quotaPacing !== false &&
+    theme.paceTrack &&
+    typeof bucket.expectedPct === "number" &&
+    Number.isFinite(bucket.expectedPct)
+      ? { expectedPct: bucket.expectedPct, elapsedColor: theme.paceTrack, overColor }
+      : null;
+  const bar = renderBar(
+    bucket.usedPct,
+    config.barWidth,
+    barColor,
+    theme.track,
+    glyphs,
+    colorLevel,
+    pacing
+  );
   const pctStr = formatQuotaPct(bucket.usedPct);
   const pctStyled = severityColor
     ? paint(pctStr, { color: severityColor, isBold: true })

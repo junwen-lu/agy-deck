@@ -70,19 +70,45 @@ test("formatters match concise Chinese and token conventions", () => {
   assert.equal(formatTurnDuration(45), "45秒");
 });
 
-test("renderBar draws 5 parallelogram cells matching exact thresholds", () => {
+test("renderBar draws 5 parallelogram cells matching exact thresholds and dual-tone pacing", () => {
   assert.equal(stripAnsi(renderBar(9, 5, "#00c853", "#586e75")), "▱▱▱▱▱");
   assert.equal(stripAnsi(renderBar(58, 5, "#00c853", "#586e75")), "▰▰▰▱▱");
   assert.equal(stripAnsi(renderBar(73, 5, "#00c853", "#586e75")), "▰▰▰▰▱");
   assert.equal(stripAnsi(renderBar(89.5, 5, "#f5b800", "#586e75")), "▰▰▰▰▱");
   assert.equal(stripAnsi(renderBar(100, 5, "#ff5555", "#586e75")), "▰▰▰▰▰");
+
+  // Dual-tone pacing keeps exactly 5 cells: dim teal filled blocks mark elapsed unused time
+  const underPace = renderBar(13, 5, "#00c853", "#586e75", undefined, "truecolor", {
+    expectedPct: 46,
+    elapsedColor: "#365c66",
+    overColor: "#f5b800",
+  });
+  assert.equal(stripAnsi(underPace), "▰▰▱▱▱");
+  assert.match(underPace, /\x1b\[38;2;0;200;83m▰\x1b\[0m\x1b\[38;2;54;92;102m▰\x1b\[0m\x1b\[38;2;88;110;117m▱▱▱\x1b\[0m/);
+
+  // Ahead-of-pace usage tints cells beyond elapsed time with overColor
+  const overPace = renderBar(96, 5, "#f5b800", "#586e75", undefined, "truecolor", {
+    expectedPct: 60,
+    elapsedColor: "#365c66",
+    overColor: "#ff5555",
+  });
+  assert.equal(stripAnsi(overPace), "▰▰▰▰▰");
+  assert.match(overPace, /\x1b\[38;2;245;184;0m▰▰▰\x1b\[0m\x1b\[38;2;255;85;85m▰▰\x1b\[0m/);
+
+  // Colorless mode falls back cleanly to plain filled/empty cells (no false extra filled blocks)
+  const monoBar = renderBar(13, 5, "#00c853", "#586e75", undefined, "none", {
+    expectedPct: 46,
+    elapsedColor: "#365c66",
+    overColor: "#f5b800",
+  });
+  assert.equal(monoBar, "▰▱▱▱▱");
 });
 
 test("renderStatusline reproduces Solarized Dark layout with dynamic mode row and handles empty payloads", () => {
   const sample = samplePayload("default");
   sample.terminal_width = 140;
   const vm = parsePayload(sample);
-  const output = renderStatusline(vm);
+  const output = renderStatusline(vm, { env: {} });
   const lines = output.split("\n");
   assert.equal(lines.length, 4);
 
@@ -98,7 +124,7 @@ test("renderStatusline reproduces Solarized Dark layout with dynamic mode row an
   );
   assert.equal(
     plain2,
-    "Gemini 5小时 ▱▱▱▱▱ 9%   Gemini 本周 ▰▰▰▰▱ 73% 约12小时后用完 · 24小时后重置   Claude 本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 24小时后重置"
+    "Gemini 5小时 ▰▰▱▱▱ 9%   Gemini 本周 ▰▰▰▰▱ 73% 约12小时后用完 · 24小时后重置   Claude 本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 24小时后重置"
   );
   assert.equal(plain3, "会话 1小时22分 · 22轮对话 · 缓存命中 99% · 上一轮 1分20秒 · ~$1.45");
 
@@ -527,7 +553,8 @@ test("cold-start fresh session shows 0 / limit usage, stable 3rd row, and distin
   assert.equal(lines.length, 4);
   assert.equal(stripAnsi(lines[0]), "⏵⏵ auto mode on (shift+tab to cycle)");
   assert.equal(stripAnsi(lines[1]), "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
-  assert.equal(stripAnsi(lines[2]), "Gemini 5小时 ▱▱▱▱▱ 2%   Gemini 本周 ▰▱▱▱▱ 11% · 3天21小时后重置");
+  assert.equal(stripAnsi(lines[2]), "Gemini 5小时 ▰▰▰▱▱ 2%   Gemini 本周 ▰▰▱▱▱ 11% · 3天21小时后重置");
+  assert.match(lines[2], /\x1b\[38;2;54;92;102m▰▰▰\x1b\[0m/); // elapsed unused paceTrack (#365c66)
   assert.equal(stripAnsi(lines[3]), "新会话 · 0轮对话");
 
   // Verify 3-tier Solarized Dark color separation (label vs secondary vs text)
@@ -641,7 +668,7 @@ test("YOLO mode detection and Row 1 trailing red badge work across payload, ance
   assert.match(outLines[0], /^\x1b\[1;38;2;255;85;85m⏵⏵ bypass permissions on\x1b\[0m/);
   assert.match(outLines[0], /\x1b\[38;2;143;159;160m \(shift\+tab to cycle\)\x1b\[0m$/);
   assert.equal(stripAnsi(outLines[1]), "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
-  assert.equal(stripAnsi(outLines[2]), "Gemini 5小时 ▱▱▱▱▱ 2%   Gemini 本周 ▰▱▱▱▱ 11% · 3天21小时后重置");
+  assert.equal(stripAnsi(outLines[2]), "Gemini 5小时 ▰▰▰▱▱ 2%   Gemini 本周 ▰▰▱▱▱ 11% · 3天21小时后重置");
   assert.equal(stripAnsi(outLines[3]), "新会话 · 0轮对话");
 
   // Shift+Tab to plan / default / accept-edits in YOLO session switches top row live
@@ -1117,7 +1144,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   assert.match(claudeLines[1], /\x1b\[1;38;2;114;214;204m\(高\)\x1b\[0m/);
   assert.equal(
     stripAnsi(claudeLines[2]),
-    "Claude 5小时 ▱▱▱▱▱ 6%   Claude 本周 ▰▱▱▱▱ 14% · 5天8小时后重置   Gemini 本周 ▰▱▱▱▱ 12% · 3天20小时后重置"
+    "Claude 5小时 ▰▱▱▱▱ 6%   Claude 本周 ▰▱▱▱▱ 14% · 5天8小时后重置   Gemini 本周 ▰▰▱▱▱ 12% · 3天20小时后重置"
   );
 
   // OpenAI model renders teal bullseye + calm (中)
@@ -1154,11 +1181,24 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   });
   const plainLines = renderStatusline(parsePayload(geminiSample, { config: plainCfg }), {
     config: plainCfg,
+    env: {},
   })
     .split("\n")
     .map(stripAnsi);
   assert.equal(plainLines[1], "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · Gemini Neon (极高)");
-  assert.equal(plainLines[2], "5小时额度 ▱▱▱▱▱ 2%   本周额度 ▰▱▱▱▱ 11% · 3天21小时后重置");
+  assert.equal(plainLines[2], "5小时额度 ▰▰▰▱▱ 2%   本周额度 ▰▰▱▱▱ 11% · 3天21小时后重置");
+
+  // AGY_SOLBAR_HIDE=pacing disables dual-tone elapsed pacing blocks on quota bars
+  const noPacingCfg = loadConfig({
+    configPath: "/nonexistent/agy-solbar-test.json",
+    env: { AGY_SOLBAR_HIDE: "pacing" },
+  });
+  const noPacingRow2 = stripAnsi(
+    renderStatusline(parsePayload(geminiSample, { config: noPacingCfg }), {
+      config: noPacingCfg,
+    }).split("\n")[2]
+  );
+  assert.equal(noPacingRow2, "Gemini 5小时 ▱▱▱▱▱ 2%   Gemini 本周 ▰▱▱▱▱ 11% · 3天21小时后重置");
 
   // English mode keeps English effort labels ("(High)") and prefixes primary quotas cleanly
   const enCfg = loadConfig({
@@ -1168,6 +1208,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   });
   const enClaudeLines = renderStatusline(parsePayload(claudeSample, { config: enCfg }), {
     config: enCfg,
+    env: {},
   })
     .split("\n")
     .map(stripAnsi);
@@ -1175,7 +1216,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   const enClaudeRow2 = enClaudeLines[2];
   assert.equal(
     enClaudeRow2,
-    "Claude 5h ▱▱▱▱▱ 6%   Claude weekly ▰▱▱▱▱ 14% · resets 5d 8h   Gemini weekly ▰▱▱▱▱ 12% · resets 3d 20h"
+    "Claude 5h ▰▱▱▱▱ 6%   Claude weekly ▰▱▱▱▱ 14% · resets 5d 8h   Gemini weekly ▰▰▱▱▱ 12% · resets 3d 20h"
   );
 });
 

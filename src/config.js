@@ -17,6 +17,7 @@ export const DEFAULT_FIELDS = {
   // Line 2
   quota: true,
   quotaPrefix: true,
+  quotaPacing: true,
   burnEta: true,
   resetTime: true,
   // Line 3
@@ -78,6 +79,9 @@ const HIDE_ALIAS_MAP = {
   yolo_badge: "yoloBadge",
   quota: "quota",
   quota_prefix: "quotaPrefix",
+  quota_pacing: "quotaPacing",
+  pacing: "quotaPacing",
+  pace: "quotaPacing",
   line2: "quota",
   burn_eta: "burnEta",
   eta: "burnEta",

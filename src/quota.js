@@ -89,6 +89,10 @@ function parseSingleBucket(id, raw, nowMs) {
   }
 
   const meta = inferBucketMeta(id);
+  const expectedPct =
+    resetSeconds !== null && meta.windowSeconds > 0
+      ? clampPct(((meta.windowSeconds - resetSeconds) / meta.windowSeconds) * 100)
+      : null;
   const explicitEta =
     typeof raw.burn_eta_seconds === "number" &&
     Number.isFinite(raw.burn_eta_seconds) &&
@@ -103,6 +107,7 @@ function parseSingleBucket(id, raw, nowMs) {
     windowSeconds: meta.windowSeconds,
     usedPct,
     remainingPct,
+    expectedPct,
     resetSeconds,
     resetTime: typeof raw.reset_time === "string" ? raw.reset_time : null,
     explicitBurnEtaSeconds: explicitEta,
