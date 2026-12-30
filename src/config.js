@@ -73,6 +73,7 @@ export const DEFAULT_CONFIG = {
   autoCompactRatio: 0.85,
   cacheTtlSeconds: 300,
   cacheTtlMode: "clock", // "clock" | "countdown"
+  hookMode: "auto", // "auto" | "inline" | "inject" | "passthrough"
   colors: null,
   pricing: null,
   fields: { ...DEFAULT_FIELDS },
@@ -342,6 +343,13 @@ export const CONFIG_SCHEMA = {
     ["clock", "countdown"],
     "clock or countdown"
   ),
+  hookMode: enumSpec(
+    "hookMode",
+    "AGY_DECK_HOOK_MODE",
+    ["hookmode", "hook-mode", "hook_mode"],
+    ["auto", "inline", "inject", "passthrough"],
+    "auto, inline, inject, or passthrough"
+  ),
 };
 
 const TOP_LEVEL_KEY_MAP = Object.create(null);
@@ -593,7 +601,7 @@ export function applyConfigSetting(baseConfig, rawKey, rawValue, { unset = false
   if (!canonicalKey) {
     return {
       ok: false,
-      error: `Unknown setting "${keyStr}". Try: theme, lang, bar-style, bar-width, color-level, ascii, compact, quota-mode, cache-ttl-mode, cache-ttl-seconds, or fields.<name>.`,
+      error: `Unknown setting "${keyStr}". Try: theme, lang, bar-style, bar-width, color-level, ascii, compact, quota-mode, cache-ttl-mode, cache-ttl-seconds, hook-mode, or fields.<name>.`,
     };
   }
 

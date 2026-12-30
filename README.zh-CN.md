@@ -138,13 +138,15 @@ node src/index.js render --demo --workspace
 # 本地用量、缓存省钱与账单统计（agy 版 ccusage）
 npm run stats                          # 最近 7 天每日明细 + 主力模型/项目摘要
 npm run stats:today                    # 今日用量汇总
+npm run stats:tui                      # 交互式终端看板（←/→ 或 1-7 切视图，t 切范围，s 切来源，l 切中英文）
 node src/index.js stats weekly         # 按周统计（近 12 周）
 node src/index.js stats monthly        # 按月统计（全部历史）
-node src/index.js stats models --days=30
-node src/index.js stats projects --all
+node src/index.js stats models 30d     # 支持简写组合（如 7d / 14d / 30d / 2w / all）
+node src/index.js stats projects all
 node src/index.js stats sessions --limit=15
 node src/index.js stats --source=all --json   # 合并 CLI + App + IDE 导出 JSON
-node src/index.js stats daily --days=30 --csv # 导出 CSV 表格
+node src/index.js stats daily 30d --csv       # 导出 CSV 表格
+node src/index.js hook [auto|inline|inject|passthrough] # 查看或切换斜杠命令 hook 交付模式
 
 # 实时缓存过期监控与跨终端定时刷新
 node src/index.js watch --interval=30          # 任意终端分屏每 30 秒自动刷新完整状态栏
@@ -242,6 +244,7 @@ agy-deck watch --interval=15 --cache-only
 - `AGY_DECK_YOLO=1|0`：手动强制开启或关闭 `YOLO` 警示（默认自动检测父进程 `--dangerously-skip-permissions` 与 `toolPermission: "always-proceed"`）
 - `AGY_DECK_CACHE_TTL_SECONDS`：提示词缓存滑动 TTL 秒数（默认 `300`，即 5 分钟；Claude 1 小时缓存可设为 `3600`）
 - `AGY_DECK_CACHE_TTL_MODE`：主状态栏缓存有效期格式（`clock` 默认绝对时刻 `(15:05过期)` / `countdown` 相对倒计时）
+- `AGY_DECK_HOOK_MODE`：斜杠命令 `PreInvocation` 钩子输出模式（`auto` 默认跨端自适应：App/IDE 走 0 Token `inline` 内联渲染，CLI 自动走零工具调用 `inject` 预计算注入以避免空白；也支持显式指定 `inline` / `inject` / `passthrough`）
 - `AGY_DECK_HIDE`：逗号分隔隐藏指定字段（如 `mode,model,model_badge,quota_prefix,pacing,yolo,compact_remaining,last_delta,cache_hit,cache_ttl,last_duration,tokens,tps,cost,line3`）
 - `AGY_DECK_SHOW_WORKSPACE=1` / `AGY_DECK_SHOW_AGENT_STATUS=1`：在替换默认顶栏时显示目录、Git 分支、模式与子代理状态
 - `AGY_DECK_LANG=en`：切换英文标签
@@ -256,7 +259,7 @@ agy-deck/
 ├── CHANGELOG.md               # 版本更新记录
 ├── CONTRIBUTING.md            # 贡献指南与代码规范
 ├── plugin.json                # Antigravity 插件清单
-├── hooks.json                 # PreInvocation 零 Token 原生 /stats 与 /agy-deck 命令钩子
+├── hooks.json                 # 跨端自适应 PreInvocation 原生 /stats 与 /agy-deck 命令钩子
 ├── package.json               # Node ESM 项目配置（零依赖）
 ├── assets/                    # Retina 效果预览、进度语义与主题对比截图
 ├── bin/
@@ -271,7 +274,7 @@ agy-deck/
 ├── src/
 │   ├── index.js               # 极薄 stdin 热路径入口（子命令按需动态加载）
 │   ├── commands.js            # 按需加载的子命令分发（init / set / styles / watch / stats / doctor 等）
-│   ├── hook.js                # 极薄 PreInvocation 钩子入口（零 Token 秒出 /stats 面板）
+│   ├── hook.js                # 极薄跨端自适应 PreInvocation 钩子入口（App/IDE 零 Token 内联，CLI 零工具预注入）
 │   ├── setup.js               # 安全交互式安装与卸载向导（含自动备份与 --dry-run）
 │   ├── fs-utils.js            # 统一 expandHome、JSON 安全读取与原子写入
 │   ├── ansi.js                # Truecolor / 256 色自动降级与零分配 CJK 宽度计算

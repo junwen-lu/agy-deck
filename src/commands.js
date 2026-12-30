@@ -42,6 +42,7 @@ function parseCommandFlags(args) {
     projectFilter: null,
     modelFilter: null,
     limit: 15,
+    interactive: false,
   };
 
   for (let i = 0; i < args.length; i++) {
@@ -86,6 +87,8 @@ function parseCommandFlags(args) {
       flags.today = true;
     } else if (arg === "--no-cache") {
       flags.noCache = true;
+    } else if (arg === "-i" || arg === "--interactive" || arg === "--tui") {
+      flags.interactive = true;
     } else if (arg.startsWith("--days=")) {
       const d = Number.parseInt(arg.slice("--days=".length), 10);
       if (Number.isFinite(d) && d > 0) flags.days = d;
@@ -202,7 +205,8 @@ export function printHelp() {
   console.log("  render --demo[=variant] Preview demo (default | fresh | chill | crit | claude)");
   console.log("  cache-ttl               Print live prompt-cache expiry status (--cwd, --json)");
   console.log("  watch                   Auto-refreshing live status panel (--interval=30, --cwd, --cache-only, --once)");
-  console.log("  stats [view]            Local token, cache-savings & cost analytics (daily | today | weekly | monthly | models | projects | sessions)");
+  console.log("  stats [view] [range]    Local token, cache-savings & cost analytics (today|daily|weekly|monthly|models|projects|sessions; 7d|30d|all; -i TUI)");
+  console.log("  hook [mode]             Show or switch PreInvocation slash hook mode (auto | inline | inject | passthrough)");
   console.log("  themes                  Preview all built-in themes");
   console.log("  styles                  Preview pacing states and all 8 built-in bar styles");
   console.log("  set <key> <value>       Persist a setting into config.json (--dry-run, --reset)");
@@ -226,7 +230,8 @@ export function printHelp() {
   console.log("  --cache-only / --once   Show only cache-ttl line or render one frame in watch");
   console.log("  --json                  Output JSON (for cache-ttl / stats)");
   console.log("  --csv                   Output CSV (for stats)");
-  console.log("  --days=<n> / --all      Date window for stats (--since=YYYY-MM-DD, --until=YYYY-MM-DD, --today)");
+  console.log("  --days=<n> / --all      Date window for stats (--since=YYYY-MM-DD, --until=YYYY-MM-DD, --today, or shorthand 7d/30d/all)");
+  console.log("  -i / --tui              Launch interactive keyboard-driven stats dashboard");
   console.log("  --source=<src>          Transcript source for stats (cli | app | ide | all)");
   console.log("  --project=<q>           Filter stats by workspace/project name (--model=<q>, --limit=<n>, --no-cache)");
   console.log("  --workspace             Include directory, git branch, and agent status");
@@ -258,6 +263,7 @@ export function runDoctor({ config, theme, demoVariant = null, width = null }) {
     `  theme    ${theme.name}${config.noColor ? " (no-color)" : ""} · color=${effectiveColor}${config.ascii ? " · ascii" : ""}`
   );
   console.log(`  bar      style=${config.barStyle} · width=${config.barWidth} · lang=${config.lang}`);
+  console.log(`  hook     mode=${config.hookMode}`);
   console.log(`  config   ${config.configPath} (${config.configLoaded ? "loaded" : "default"})`);
   console.log(`  state    ${statePath} (${stateWritable ? "writable" : "read-only"})`);
   if (savedState.lastContext) {
@@ -624,41 +630,268 @@ export async function runCommand(args) {
     return;
   }
 
+  if (cmd === "hook") {
+    const positionals = [];
+    for (let i = 1; i < args.length; i++) {
+      const a = args[i];
+      if (a === "--config") {
+        i += 1;
+        continue;
+      }
+      if (a.startsWith("-")) continue;
+      positionals.push(a);
+    }
+    const isEn = config.lang === "en";
+    if (positionals.length === 0) {
+      console.log(
+        isEn
+          ? `hookMode: ${config.hookMode} (config: ${config.configPath})`
+          : `当前 hookMode: ${config.hookMode}（配置文件: ${config.configPath}）`
+      );
+      console.log(
+        isEn
+          ? "Switch with: agy-deck hook auto | inline | inject | passthrough"
+          : "切换方式: agy-deck hook auto | inline | inject | passthrough"
+      );
+      return;
+    }
+    const res = writeConfigSetting({
+      configPath: flags.configPath,
+      key: "hookMode",
+      value: positionals[0],
+      dryRun: flags.dryRun,
+    });
+    if (!res.ok) {
+      process.stderr.write(`agy-deck hook: ${res.error}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(
+      isEn
+        ? `${res.dryRun ? "[dry-run] " : ""}Updated hookMode = "${res.value}" in ${res.configPath}`
+        : `${res.dryRun ? "[dry-run] " : ""}已切换 hookMode = "${res.value}" -> ${res.configPath}`
+    );
+    return;
+  }
+
   if (cmd === "stats") {
     const {
+      STATS_TUI_RANGES,
       VALID_STATS_VIEWS,
+      applyStatsTuiKey,
       collectUsageStats,
+      createStatsTuiState,
       formatStatsCsv,
       renderStatsTable,
+      renderStatsTuiFrame,
     } = await import("./stats.js");
     const viewAliases = {
       day: "daily",
       days: "daily",
+      "按天": "daily",
+      "每日": "daily",
+      "日报": "daily",
+      "1d": "today",
+      "今日": "today",
+      "今天": "today",
       week: "weekly",
       weeks: "weekly",
+      "按周": "weekly",
+      "每周": "weekly",
+      "周报": "weekly",
       month: "monthly",
       months: "monthly",
+      "按月": "monthly",
+      "每月": "monthly",
+      "月报": "monthly",
       model: "models",
+      "模型": "models",
       project: "projects",
+      "项目": "projects",
       session: "sessions",
+      "会话": "sessions",
     };
-    const rawSub = args[1] && !args[1].startsWith("-") ? args[1].trim().toLowerCase() : null;
-    const mappedSub = rawSub ? viewAliases[rawSub] || rawSub : null;
-    if (mappedSub && !VALID_STATS_VIEWS.includes(mappedSub)) {
+    const valueTakingFlags = new Set([
+      "--config",
+      "--theme",
+      "--bar-style",
+      "--color-level",
+      "--days",
+      "--since",
+      "--until",
+      "--source",
+      "--brain-dir",
+      "--project",
+      "--model-filter",
+      "--limit",
+    ]);
+    const positionals = [];
+    for (let i = 1; i < args.length; i++) {
+      const a = args[i];
+      if (valueTakingFlags.has(a)) {
+        i += 1;
+        continue;
+      }
+      if (a.startsWith("-")) continue;
+      positionals.push(a);
+    }
+
+    let chosenView = null;
+    let extraDays = flags.days;
+    let extraAll = flags.all;
+    let extraToday = flags.today;
+    let extraSource = flags.source;
+
+    for (const rawTok of positionals) {
+      const lower = rawTok.trim().toLowerCase();
+      if (lower === "all" || rawTok === "全部" || rawTok === "全部历史") {
+        extraAll = true;
+        continue;
+      }
+      if (lower.startsWith("source=") || lower.startsWith("src=")) {
+        extraSource = lower.slice(lower.indexOf("=") + 1);
+        continue;
+      }
+      const dm = lower.match(/^(\d{1,4})d$/);
+      if (dm) {
+        const n = Number.parseInt(dm[1], 10);
+        if (n === 1) extraToday = true;
+        else if (n >= 2 && n <= 3650) extraDays = n;
+        continue;
+      }
+      const wm = lower.match(/^(\d{1,3})w$/);
+      if (wm) {
+        const n = Number.parseInt(wm[1], 10);
+        if (n >= 1 && n <= 520) extraDays = n * 7;
+        continue;
+      }
+      const mapped = Object.hasOwn(viewAliases, lower)
+        ? viewAliases[lower]
+        : Object.hasOwn(viewAliases, rawTok)
+          ? viewAliases[rawTok]
+          : lower;
+      if (VALID_STATS_VIEWS.includes(mapped)) {
+        chosenView = mapped;
+        continue;
+      }
       process.stderr.write(
-        `agy-deck stats: unknown view "${rawSub}". Valid views: ${VALID_STATS_VIEWS.join(", ")}.\n`
+        `agy-deck stats: unknown view "${rawTok}". Valid views: ${VALID_STATS_VIEWS.join(", ")}.\n`
       );
       process.exitCode = 1;
       return;
     }
-    const view = flags.today ? "today" : mappedSub || "daily";
+
+    const view = extraToday ? "today" : chosenView || "daily";
+
+    if (flags.interactive && !flags.json && !flags.csv) {
+      let tuiState = createStatsTuiState({
+        view,
+        days: extraDays,
+        all: extraAll,
+        source: extraSource,
+        lang: config.lang,
+      });
+      const reportCache = new Map();
+      const loadTuiReport = (state, { forceRefresh = false } = {}) => {
+        const rangeSpec =
+          STATS_TUI_RANGES.find((r) => r.id === state.rangeId) || STATS_TUI_RANGES[0];
+        const isToday = state.view === "today";
+        const effectiveDays = isToday ? null : state.customDays ?? rangeSpec.days;
+        const effectiveAll = isToday ? false : rangeSpec.all;
+        const cacheKey = `${state.source}|${isToday ? "today" : state.rangeId}|${effectiveDays || ""}|${state.lang}`;
+        if (!forceRefresh && reportCache.has(cacheKey)) {
+          const cached = reportCache.get(cacheKey);
+          return { ...cached, meta: { ...cached.meta, view: state.view } };
+        }
+        const rep = collectUsageStats({
+          view: state.view,
+          days: effectiveDays,
+          since: flags.since,
+          until: flags.until,
+          all: effectiveAll,
+          source: state.source,
+          brainDir: flags.brainDir,
+          projectFilter: flags.projectFilter,
+          modelFilter: flags.modelFilter,
+          useCache: !forceRefresh && !flags.noCache,
+          config: { ...config, lang: state.lang },
+        });
+        reportCache.set(cacheKey, rep);
+        return rep;
+      };
+
+      // Non-TTY fallback: emit a single TUI frame cleanly and exit
+      if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        const rep = loadTuiReport(tuiState);
+        console.log(renderStatsTuiFrame(rep, tuiState, { config, theme, limit: flags.limit }));
+        return;
+      }
+
+      await new Promise((resolve) => {
+        let cleaned = false;
+        const draw = ({ forceRefresh = false } = {}) => {
+          const rep = loadTuiReport(tuiState, { forceRefresh });
+          const frame = renderStatsTuiFrame(rep, tuiState, { config, theme, limit: flags.limit });
+          process.stdout.write(`\x1b[2J\x1b[H${frame}\n`);
+        };
+        const cleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
+          process.stdin.removeListener("data", onData);
+          process.stdout.removeListener("resize", onResize);
+          process.removeListener("SIGINT", cleanup);
+          process.removeListener("SIGTERM", cleanup);
+          if (typeof process.stdin.setRawMode === "function") {
+            try {
+              process.stdin.setRawMode(false);
+            } catch {
+              // Ignore raw-mode restore errors
+            }
+          }
+          process.stdin.pause();
+          process.stdout.write("\x1b[?25h\x1b[?1049l");
+          resolve();
+        };
+        const onResize = () => draw();
+        const onData = (buf) => {
+          const key = buf.toString("utf8");
+          const { state: nextState, action } = applyStatsTuiKey(tuiState, key);
+          if (action === "quit") {
+            cleanup();
+            return;
+          }
+          if (action === "refresh") {
+            reportCache.clear();
+            draw({ forceRefresh: true });
+            return;
+          }
+          if (action === "render") {
+            tuiState = nextState;
+            draw();
+          }
+        };
+
+        process.stdout.write("\x1b[?1049h\x1b[?25l");
+        if (typeof process.stdin.setRawMode === "function") {
+          process.stdin.setRawMode(true);
+        }
+        process.stdin.resume();
+        process.stdin.on("data", onData);
+        process.stdout.on("resize", onResize);
+        process.on("SIGINT", cleanup);
+        process.on("SIGTERM", cleanup);
+        draw();
+      });
+      return;
+    }
+
     const report = collectUsageStats({
       view,
-      days: flags.days,
+      days: extraDays,
       since: flags.since,
       until: flags.until,
-      all: flags.all,
-      source: flags.source,
+      all: extraAll,
+      source: extraSource,
       brainDir: flags.brainDir,
       projectFilter: flags.projectFilter,
       modelFilter: flags.modelFilter,

@@ -17,7 +17,7 @@ Bespoke Antigravity CLI (`agy`) cockpit & enhancement suite designed for complet
 - `scripts/check.js` — zero-dependency syntax, hygiene, layering DAG, and hot-path verifier (`npm run check`)
 - `assets/` — Retina preview, pacing semantics, and theme comparison screenshots
 - `plugin.json` — Antigravity plugin manifest
-- `hooks.json` — Antigravity lifecycle hooks (`PreInvocation` zero-token local `/stats` & `/agy-deck` slash commands)
+- `hooks.json` — Antigravity lifecycle hooks (`PreInvocation` cross-surface local `/stats` & `/agy-deck` slash commands)
 - `rules/AGENTS.md` — bundled plugin experience rules (language-adaptive & banner-friendly `/swarm` board output)
 - `skills/agy-deck/SKILL.md` & `skills/stats/SKILL.md` — bundled plugin skills & `/` slash commands
 - `bin/statusline.sh` — optional POSIX `sh` launcher for Unix environments
@@ -38,7 +38,7 @@ Bespoke Antigravity CLI (`agy`) cockpit & enhancement suite designed for complet
 - `src/stats.js` — local cached usage, cache-savings, and cost analytics engine (`stats` subcommand; daily/today/weekly/monthly/models/projects/sessions + JSON/CSV)
 - `src/setup.js` — interactive `init` / `uninstall` wizard for `agy` `settings.json` (with confirmation, backup, and `--dry-run`)
 - `src/commands.js` — lazy-loaded subcommand handlers (`init`, `uninstall`, `set`, `unset`, `styles`, `render --demo`, `cache-ttl`, `watch`, `stats`, `themes`, `config`, `doctor`)
-- `src/hook.js` — ultra-thin `PreInvocation` hook entrypoint handling pure `/stats` & `/agy-deck` slash commands locally with zero LLM tokens
+- `src/hook.js` — ultra-thin `PreInvocation` hook entrypoint handling pure `/stats` & `/agy-deck` slash commands adaptively across App/IDE (`inline`, 0 tokens) and CLI (`inject`, 0 tool calls)
 - `src/index.js` — lightweight hot-path CLI entrypoint (loads only 5 hot-path modules on `stdin`, dynamically imports `commands.js` for subcommands)
 - `tests/` — `node:test` verification suite (`statusline.test.js`, `perf-engine.test.js`, `config-schema.test.js`, `cli-hotpath.test.js`)
 

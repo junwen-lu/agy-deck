@@ -137,13 +137,15 @@ node src/index.js render --demo --workspace
 # Local usage, cache-savings & cost analytics (ccusage-style for agy)
 npm run stats                          # Last 7 days daily breakdown + top models/projects
 npm run stats:today                    # Today's usage summary
+npm run stats:tui                      # Interactive keyboard TUI (←/→ or 1-7 views, t range, s source, l lang)
 node src/index.js stats weekly         # Weekly rollup (~12 weeks)
 node src/index.js stats monthly        # Monthly rollup (all time)
-node src/index.js stats models --days=30
-node src/index.js stats projects --all
+node src/index.js stats models 30d     # Shorthand view + range (supports 7d/14d/30d/2w/all)
+node src/index.js stats projects all
 node src/index.js stats sessions --limit=15
 node src/index.js stats --source=all --json   # Combine CLI + App + IDE transcripts as JSON
-node src/index.js stats daily --days=30 --csv # Export CSV for spreadsheets
+node src/index.js stats daily 30d --csv       # Export CSV for spreadsheets
+node src/index.js hook [auto|inline|inject|passthrough] # Inspect or switch slash hook delivery mode
 
 # Live cache TTL & periodic watch panel (works in any terminal)
 node src/index.js watch --interval=30 --en
@@ -245,6 +247,7 @@ Generate a starter config with `node src/index.js config > ~/.config/agy-deck/co
 | `AGY_DECK_YOLO` | `1` \| `0` | Force YOLO badge on/off |
 | `AGY_DECK_CACHE_TTL_SECONDS` | `300` (default), `3600` | Sliding prompt-cache TTL in seconds |
 | `AGY_DECK_CACHE_TTL_MODE` | `clock` \| `countdown` | Main statusline cache expiry style |
+| `AGY_DECK_HOOK_MODE` | `auto` \| `inline` \| `inject` \| `passthrough` | Slash hook delivery mode (`auto`: zero-token `inline` on App/IDE, zero-tool `inject` on CLI) |
 | `AGY_DECK_HIDE` | Comma-separated keys | Hide fields (`mode,model,model_badge,quota_prefix,pacing,yolo,compact_remaining,last_delta,cache_hit,cache_ttl,last_duration,tokens,tps,cost,line3`) |
 | `AGY_DECK_SHOW_WORKSPACE` | `1` \| `0` | Show workspace directory & git branch |
 | `AGY_DECK_SHOW_AGENT_STATUS` | `1` \| `0` | Show confirmation/subagent/task indicators |
@@ -259,7 +262,7 @@ agy-deck/
 ├── CHANGELOG.md               # Release history
 ├── CONTRIBUTING.md            # Coding standards & architecture guide
 ├── plugin.json                # Antigravity plugin manifest
-├── hooks.json                 # PreInvocation zero-token /stats & /agy-deck slash hook
+├── hooks.json                 # Adaptive PreInvocation hook for /stats & /agy-deck commands
 ├── package.json               # Zero-dependency Node ESM manifest
 ├── assets/                    # Retina preview, pacing & theme screenshots
 ├── bin/
@@ -274,7 +277,7 @@ agy-deck/
 ├── src/
 │   ├── index.js               # Thin stdin hot-path entrypoint (lazy-loads subcommands)
 │   ├── commands.js            # Lazy-loaded CLI subcommands (init/set/styles/watch/stats/doctor)
-│   ├── hook.js                # Ultra-thin PreInvocation hook for zero-token /stats in agy
+│   ├── hook.js                # Ultra-thin adaptive PreInvocation hook for /stats & /agy-deck
 │   ├── setup.js               # Safe interactive init / uninstall wizard
 │   ├── fs-utils.js            # Shared expandHome, readJsonObject & atomic JSON writes
 │   ├── ansi.js                # Truecolor / 256-color downgrade & zero-alloc CJK width math

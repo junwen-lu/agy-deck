@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveColorLevel, style, visibleWidth } from "./ansi.js";
 import { DEFAULT_CONFIG } from "./config.js";
 import { formatTokens } from "./format.js";
@@ -104,10 +105,126 @@ export function resolveStatsRoots({ source = "cli", brainDir = null, env = proce
   });
 }
 
-function loadWorkspaceMap(roots, env) {
-  const map = new Map();
+export function parseFileUriToPath(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^file:\/\//i.test(trimmed)) return trimmed;
+  let parsed = null;
+  try {
+    parsed = fileURLToPath(trimmed);
+  } catch {
+    // Fallback for cross-OS file:// URIs
+    parsed = trimmed.replace(/^file:\/\//i, "");
+    try {
+      parsed = decodeURIComponent(parsed);
+    } catch {
+      // Keep raw string if percent-encoding is malformed
+    }
+  }
+  if (typeof parsed === "string" && /^\/[A-Za-z]:[\\/]/.test(parsed)) {
+    parsed = parsed.slice(1);
+  }
+  return parsed || null;
+}
 
-  // 1. history.jsonl in each Antigravity root maps conversationId -> workspace
+function normalizeWorkspaceKey(workspacePath, realpathCache) {
+  if (!workspacePath || typeof workspacePath !== "string") return null;
+  const cleaned = workspacePath.trim().replace(/[\\/]+$/, "") || workspacePath.trim();
+  if (!cleaned) return null;
+  if (realpathCache.has(cleaned)) return realpathCache.get(cleaned);
+  let normalized = cleaned;
+  try {
+    if (fs.existsSync(cleaned)) {
+      normalized = fs.realpathSync(cleaned);
+    }
+  } catch {
+    // Keep lexical path if realpath fails
+  }
+  const finalKey = process.platform === "win32" ? normalized.toLowerCase() : normalized;
+  realpathCache.set(cleaned, finalKey);
+  return finalKey;
+}
+
+function basenameCrossPlatform(p) {
+  if (!p || typeof p !== "string") return "";
+  const cleaned = p.replace(/[\\/]+$/, "");
+  if (!cleaned) return p;
+  const idx = Math.max(cleaned.lastIndexOf("/"), cleaned.lastIndexOf("\\"));
+  return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
+}
+
+function loadSqliteConversationMeta(roots, metaMap) {
+  const sqlite =
+    typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("node:sqlite") : null;
+  if (!sqlite || typeof sqlite.DatabaseSync !== "function") return;
+
+  for (const root of roots) {
+    const dbPath = path.join(root.rootDir, "conversation_summaries.db");
+    if (!fs.existsSync(dbPath)) continue;
+    let db = null;
+    try {
+      db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+      const rows = db
+        .prepare(
+          "SELECT conversation_id, workspace_uris, parent_conversation_id, spawner_conversation_id, non_top_level, title FROM conversation_summaries"
+        )
+        .all();
+      for (const row of rows) {
+        const id = typeof row.conversation_id === "string" ? row.conversation_id.trim() : "";
+        if (!id) continue;
+        let workspace = null;
+        if (typeof row.workspace_uris === "string" && row.workspace_uris.trim()) {
+          try {
+            const uris = JSON.parse(row.workspace_uris);
+            if (Array.isArray(uris)) {
+              for (const uri of uris) {
+                const parsed = parseFileUriToPath(uri);
+                if (parsed) {
+                  workspace = parsed;
+                  break;
+                }
+              }
+            }
+          } catch {
+            // Ignore malformed workspace_uris JSON
+          }
+        }
+        const parentId =
+          (typeof row.parent_conversation_id === "string" && row.parent_conversation_id.trim()) ||
+          (typeof row.spawner_conversation_id === "string" && row.spawner_conversation_id.trim()) ||
+          null;
+        const title = typeof row.title === "string" ? row.title.trim() : "";
+        const nonTopLevel = Boolean(row.non_top_level);
+        const existing = metaMap.get(id);
+        metaMap.set(id, {
+          workspace: workspace || existing?.workspace || null,
+          parentId: parentId || existing?.parentId || null,
+          nonTopLevel: nonTopLevel || Boolean(existing?.nonTopLevel),
+          title: title || existing?.title || "",
+        });
+      }
+    } catch {
+      // Fail open if DB is locked, unsupported, or schema differs
+    } finally {
+      if (db) {
+        try {
+          db.close();
+        } catch {
+          // Ignore close errors
+        }
+      }
+    }
+  }
+}
+
+function loadConversationMetaMap(roots, env) {
+  const metaMap = new Map();
+
+  // 1. conversation_summaries.db (zero-dep node:sqlite on Node 22.5+, covers agy -p / subagents / swarm / titles)
+  loadSqliteConversationMeta(roots, metaMap);
+
+  // 2. history.jsonl in each Antigravity root maps conversationId -> workspace
   for (const root of roots) {
     const histPath = path.join(root.rootDir, "history.jsonl");
     if (!fs.existsSync(histPath)) continue;
@@ -136,25 +253,54 @@ function loadWorkspaceMap(roots, env) {
         typeof obj.workspace === "string" &&
         obj.workspace.trim()
       ) {
-        map.set(obj.conversationId, obj.workspace.trim());
+        const prev = metaMap.get(obj.conversationId);
+        metaMap.set(obj.conversationId, {
+          workspace: prev?.workspace || obj.workspace.trim(),
+          parentId: prev?.parentId || null,
+          nonTopLevel: Boolean(prev?.nonTopLevel),
+          title: prev?.title || "",
+        });
       }
     }
   }
 
-  // 2. Fallback to agy-deck / legacy agy-solbar state.json conversation cwd entries
+  // 3. Fallback to agy-deck / legacy agy-solbar state.json conversation cwd entries
   for (const statePath of [getStateFilePath(env), getLegacyStateFilePath(env)]) {
     const st = loadState(statePath);
     if (!st?.conversations) continue;
     for (const [id, conv] of Object.entries(st.conversations)) {
-      if (map.has(id)) continue;
+      const prev = metaMap.get(id);
+      if (prev?.workspace) continue;
       const cwd = conv?.cwd || conv?.lastSnapshot?.cwd;
       if (typeof cwd === "string" && cwd.trim()) {
-        map.set(id, cwd.trim());
+        metaMap.set(id, {
+          workspace: cwd.trim(),
+          parentId: prev?.parentId || null,
+          nonTopLevel: Boolean(prev?.nonTopLevel),
+          title: prev?.title || "",
+        });
       }
     }
   }
 
-  return map;
+  // 4. Parent workspace inheritance for subagents / swarm workers lacking their own workspace
+  for (const [id, info] of metaMap.entries()) {
+    if (info.workspace || !info.parentId) continue;
+    let cur = info.parentId;
+    const seen = new Set([id]);
+    for (let depth = 0; depth < 6 && cur && !seen.has(cur); depth++) {
+      seen.add(cur);
+      const parent = metaMap.get(cur);
+      if (!parent) break;
+      if (parent.workspace) {
+        info.workspace = parent.workspace;
+        break;
+      }
+      cur = parent.parentId;
+    }
+  }
+
+  return metaMap;
 }
 
 function getNum(obj, ...keys) {
@@ -444,7 +590,8 @@ export function collectUsageStats({
 } = {}) {
   const roots = resolveStatsRoots({ source, brainDir, env });
   const range = resolveDateRange({ view, days, since, until, all, nowMs });
-  const workspaceMap = loadWorkspaceMap(roots, env);
+  const conversationMetaMap = loadConversationMetaMap(roots, env);
+  const realpathCache = new Map();
 
   const tzOffsetMin = new Date(nowMs).getTimezoneOffset();
   const resolvedCachePath = useCache ? cachePath || getStatsCachePath(env) : null;
@@ -552,11 +699,14 @@ export function collectUsageStats({
         filesParsed++;
       }
 
-      const workspace = workspaceMap.get(convId) || null;
-      const projectKey = workspace || (entry.isSubagent ? "__subagent__" : "__unknown__");
+      const convMeta = conversationMetaMap.get(convId) || null;
+      const workspace = convMeta?.workspace || null;
+      const isSubagent = Boolean(entry.isSubagent || convMeta?.nonTopLevel);
+      const normalizedKey = workspace ? normalizeWorkspaceKey(workspace, realpathCache) : null;
+      const projectKey = normalizedKey || (isSubagent ? "__subagent__" : "__unknown__");
       const projectLabel = workspace
-        ? path.basename(workspace) || workspace
-        : entry.isSubagent
+        ? basenameCrossPlatform(workspace) || workspace
+        : isSubagent
           ? isEn
             ? "(subagent / swarm)"
             : "(子代理 / Swarm)"
@@ -649,7 +799,8 @@ export function collectUsageStats({
           source: root.source,
           project: projectLabel,
           workspace,
-          isSubagent: Boolean(entry.isSubagent),
+          title: convMeta?.title || "",
+          isSubagent,
           lastDay: sessionLastDay,
           lastMs: entry.lastMs || st.mtimeMs,
           models: [...sessionModels].map(formatModelDisplayName),
@@ -789,7 +940,7 @@ function formatPctCell(pct) {
   return `${pct.toFixed(1)}%`;
 }
 
-function formatRangeTitle(meta, isEn) {
+function formatRangeTitle(meta, isEn, ascii = false) {
   if (meta.view === "today") {
     return isEn ? `Today (${meta.since})` : `今日 (${meta.since})`;
   }
@@ -797,7 +948,7 @@ function formatRangeTitle(meta, isEn) {
     return isEn ? "All Time" : "全部历史";
   }
   if (meta.since && meta.until) {
-    return `${meta.since} ~ ${meta.until}`;
+    return `${meta.since}${ascii ? " - " : " – "}${meta.until}`;
   }
   if (meta.since) {
     return isEn ? `Since ${meta.since}` : `${meta.since} 至今`;
@@ -824,8 +975,8 @@ export function renderStatsTable(report, { config = DEFAULT_CONFIG, theme = null
   });
   const titleLabel = style(
     isEn
-      ? ` Usage Stats (${formatRangeTitle(meta, true)})`
-      : ` 用量与账单统计（${formatRangeTitle(meta, false)}）`,
+      ? ` Usage Stats (${formatRangeTitle(meta, true, ascii)})`
+      : ` 用量与账单统计（${formatRangeTitle(meta, false, ascii)}）`,
     { color: resolvedTheme.value, isBold: true, colorLevel }
   );
   const filterTags = [];
@@ -1026,7 +1177,9 @@ export function renderStatsTable(report, { config = DEFAULT_CONFIG, theme = null
         )
       );
     } else if (view === "sessions") {
-      const sessLabel = `${row.label} ${row.project}`;
+      const sessLabel = row.title
+        ? `${row.label} ${row.project} · ${row.title}`
+        : `${row.label} ${row.project}`;
       lines.push(
         formatRowCells(
           [
@@ -1136,7 +1289,10 @@ export function renderStatsTable(report, { config = DEFAULT_CONFIG, theme = null
 }
 
 function escapeMdCell(val) {
-  return String(val ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  return String(val ?? "")
+    .replace(/\|/g, "\\|")
+    .replace(/~/g, "\\~")
+    .replace(/\r?\n/g, " ");
 }
 
 function renderMdBar(ratio, width = 8) {
@@ -1146,9 +1302,20 @@ function renderMdBar(ratio, width = 8) {
   return `\`${"■".repeat(filled)}${"□".repeat(empty)}\``;
 }
 
+function formatMdShare(costUsd, totalCostUsd) {
+  const pct = totalCostUsd > 0 ? Math.round((costUsd / totalCostUsd) * 100) : 0;
+  return `${pct}%`;
+}
+
+function renderMdSwitchHint(isEn) {
+  return isEn
+    ? "> Switch: `/stats today` · `daily` · `weekly` · `monthly` · `models` · `projects` · `sessions` | Range: `7d` `14d` `30d` `all` | Menu: `/stats -i` | TUI: `agy-deck stats -i`"
+    : "> 快捷切换：`/stats today` · `daily` · `weekly` · `monthly` · `models` · `projects` · `sessions` ｜ 范围：`7d` `14d` `30d` `all` ｜ 菜单：`/stats -i` ｜ 看板：`agy-deck stats -i`";
+}
+
 /**
  * Render usage stats as clean GitHub-Flavored Markdown for inline UI display
- * (e.g., Antigravity PreInvocation hook `metadata.user_markdown`).
+ * (e.g., Antigravity PreInvocation hook `metadata.user_markdown` or CLI `inject` mode).
  */
 export function renderStatsMarkdown(report, { config = DEFAULT_CONFIG, limit = 15 } = {}) {
   const isEn = (config.lang || "zh") === "en";
@@ -1174,6 +1341,8 @@ export function renderStatsMarkdown(report, { config = DEFAULT_CONFIG, limit = 1
         ? "_No usage records found for this filter/time range._"
         : "_当前筛选条件下未找到用量记录。_"
     );
+    lines.push("");
+    lines.push(renderMdSwitchHint(isEn));
     return lines.join("\n");
   }
 
@@ -1221,11 +1390,11 @@ export function renderStatsMarkdown(report, { config = DEFAULT_CONFIG, limit = 1
     for (const r of rows) {
       const ratio = maxCost > 0 ? r.costUsd / maxCost : 0;
       lines.push(
-        `| ${escapeMdCell(r.label)} | ${r.calls} | ${formatStatsTokens(r.inputTokens)} | ${formatStatsTokens(r.cacheReadTokens)} | ${formatStatsTokens(r.outputTokens)} | ${formatPctCell(r.cacheHitPct)} | ${formatUsd(r.costUsd)} | ${renderMdBar(ratio)} |`
+        `| ${escapeMdCell(r.label)} | ${r.calls} | ${formatStatsTokens(r.inputTokens)} | ${formatStatsTokens(r.cacheReadTokens)} | ${formatStatsTokens(r.outputTokens)} | ${formatPctCell(r.cacheHitPct)} | \`${formatUsd(r.costUsd)}\` | ${renderMdBar(ratio)} ${formatMdShare(r.costUsd, totals.costUsd)} |`
       );
     }
     lines.push(
-      `| **${isEn ? "Total" : "合计"}** | **${totals.calls}** | **${formatStatsTokens(totals.inputTokens)}** | **${formatStatsTokens(totals.cacheReadTokens)}** | **${formatStatsTokens(totals.outputTokens)}** | **${formatPctCell(totals.cacheHitPct)}** | **${formatUsd(totals.costUsd)}** | |`
+      `| **${isEn ? "Total" : "合计"}** | **${totals.calls}** | **${formatStatsTokens(totals.inputTokens)}** | **${formatStatsTokens(totals.cacheReadTokens)}** | **${formatStatsTokens(totals.outputTokens)}** | **${formatPctCell(totals.cacheHitPct)}** | **\`${formatUsd(totals.costUsd)}\`** | |`
     );
   } else if (view === "sessions") {
     lines.push(
@@ -1236,25 +1405,31 @@ export function renderStatsMarkdown(report, { config = DEFAULT_CONFIG, limit = 1
     lines.push("| :--- | :--- | ---: | ---: | ---: | ---: | :--- |");
     for (const r of rows) {
       const ratio = maxCost > 0 ? r.costUsd / maxCost : 0;
+      const rawSess = r.title ? `${r.label} ${r.project} · ${r.title}` : `${r.label} ${r.project}`;
+      const displaySess = truncateVisible(rawSess, 36);
       lines.push(
-        `| ${escapeMdCell(`${r.label} ${r.project}`)} | ${r.lastDay || "-"} | ${r.turns} | ${formatStatsTokens(r.totalTokens)} | ${formatPctCell(r.cacheHitPct)} | ${formatUsd(r.costUsd)} | ${renderMdBar(ratio)} |`
+        `| ${escapeMdCell(displaySess)} | ${r.lastDay || "-"} | ${r.turns} | ${formatStatsTokens(r.totalTokens)} | ${formatPctCell(r.cacheHitPct)} | \`${formatUsd(r.costUsd)}\` | ${renderMdBar(ratio)} |`
       );
     }
   } else {
+    const showPct = view === "projects";
     lines.push(
       isEn
-        ? `| ${firstHeader} | Sess | Turns | Input | Cache | Output | Hit | Cost | Dist |`
-        : `| ${firstHeader} | 会话 | 轮次 | 输入 | 缓存读 | 输出 | 命中率 | 费用 | 分布 |`
+        ? `| ${firstHeader} | Sess | Turns | Input | Cache | Output | Hit | Cost | ${showPct ? "Share" : "Dist"} |`
+        : `| ${firstHeader} | 会话 | 轮次 | 输入 | 缓存读 | 输出 | 命中率 | 费用 | ${showPct ? "占比" : "分布"} |`
     );
     lines.push("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
     for (const r of rows) {
       const ratio = maxCost > 0 ? r.costUsd / maxCost : 0;
+      const barCell = showPct
+        ? `${renderMdBar(ratio)} ${formatMdShare(r.costUsd, totals.costUsd)}`
+        : renderMdBar(ratio);
       lines.push(
-        `| ${escapeMdCell(r.label)} | ${r.sessions} | ${r.turns} | ${formatStatsTokens(r.inputTokens)} | ${formatStatsTokens(r.cacheReadTokens)} | ${formatStatsTokens(r.outputTokens)} | ${formatPctCell(r.cacheHitPct)} | ${formatUsd(r.costUsd)} | ${renderMdBar(ratio)} |`
+        `| ${escapeMdCell(r.label)} | ${r.sessions} | ${r.turns} | ${formatStatsTokens(r.inputTokens)} | ${formatStatsTokens(r.cacheReadTokens)} | ${formatStatsTokens(r.outputTokens)} | ${formatPctCell(r.cacheHitPct)} | \`${formatUsd(r.costUsd)}\` | ${barCell} |`
       );
     }
     lines.push(
-      `| **${isEn ? "Total" : "合计"}** | **${totals.sessions}** | **${totals.turns}** | **${formatStatsTokens(totals.inputTokens)}** | **${formatStatsTokens(totals.cacheReadTokens)}** | **${formatStatsTokens(totals.outputTokens)}** | **${formatPctCell(totals.cacheHitPct)}** | **${formatUsd(totals.costUsd)}** | |`
+      `| **${isEn ? "Total" : "合计"}** | **${totals.sessions}** | **${totals.turns}** | **${formatStatsTokens(totals.inputTokens)}** | **${formatStatsTokens(totals.cacheReadTokens)}** | **${formatStatsTokens(totals.outputTokens)}** | **${formatPctCell(totals.cacheHitPct)}** | **\`${formatUsd(totals.costUsd)}\`** | |`
     );
   }
 
@@ -1265,7 +1440,7 @@ export function renderStatsMarkdown(report, { config = DEFAULT_CONFIG, limit = 1
         .slice(0, 3)
         .map((m) => {
           const share = totals.costUsd > 0 ? Math.round((m.costUsd / totals.costUsd) * 100) : 0;
-          return `${escapeMdCell(m.label)} ${share}% (${formatUsd(m.costUsd)})`;
+          return `${escapeMdCell(m.label)} ${share}% \`${formatUsd(m.costUsd)}\``;
         })
         .join(" · ");
       lines.push(isEn ? `**Top Models**: ${topModels}` : `**主力模型**：${topModels}`);
@@ -1275,14 +1450,185 @@ export function renderStatsMarkdown(report, { config = DEFAULT_CONFIG, limit = 1
         .slice(0, 3)
         .map((p) => {
           const share = totals.costUsd > 0 ? Math.round((p.costUsd / totals.costUsd) * 100) : 0;
-          return `${escapeMdCell(p.label)} ${share}% (${formatUsd(p.costUsd)})`;
+          return `${escapeMdCell(p.label)} ${share}% \`${formatUsd(p.costUsd)}\``;
         })
         .join(" · ");
       lines.push(isEn ? `**Top Projects**: ${topProjects}` : `**主力项目**：${topProjects}`);
     }
   }
 
+  lines.push("");
+  lines.push(renderMdSwitchHint(isEn));
+
   return lines.join("\n");
+}
+
+export const STATS_TUI_VIEWS = Object.freeze([
+  { id: "today", zh: "今日", en: "Today" },
+  { id: "daily", zh: "按天", en: "Daily" },
+  { id: "weekly", zh: "按周", en: "Weekly" },
+  { id: "monthly", zh: "按月", en: "Monthly" },
+  { id: "models", zh: "模型", en: "Models" },
+  { id: "projects", zh: "项目", en: "Projects" },
+  { id: "sessions", zh: "会话", en: "Sessions" },
+]);
+
+export const STATS_TUI_RANGES = Object.freeze([
+  { id: "7d", days: 7, all: false, zh: "近7天", en: "7d" },
+  { id: "14d", days: 14, all: false, zh: "近14天", en: "14d" },
+  { id: "30d", days: 30, all: false, zh: "近30天", en: "30d" },
+  { id: "90d", days: 90, all: false, zh: "近90天", en: "90d" },
+  { id: "all", days: null, all: true, zh: "全部历史", en: "All" },
+]);
+
+export const STATS_TUI_SOURCES = Object.freeze(["cli", "all", "app", "ide"]);
+
+export function createStatsTuiState({
+  view = "daily",
+  days = null,
+  all = false,
+  source = "cli",
+  lang = "zh",
+} = {}) {
+  const validView = STATS_TUI_VIEWS.some((v) => v.id === view) ? view : "daily";
+  let rangeId = "7d";
+  if (all) {
+    rangeId = "all";
+  } else if (typeof days === "number" && Number.isFinite(days)) {
+    const exact = STATS_TUI_RANGES.find((r) => r.days === days);
+    rangeId = exact ? exact.id : "7d";
+  } else if (validView === "monthly") {
+    rangeId = "all";
+  } else if (validView === "weekly") {
+    rangeId = "90d";
+  }
+  const validSource = STATS_TUI_SOURCES.includes(source) ? source : "cli";
+  return {
+    view: validView,
+    rangeId,
+    customDays:
+      !all &&
+      typeof days === "number" &&
+      Number.isFinite(days) &&
+      !STATS_TUI_RANGES.some((r) => r.days === days)
+        ? days
+        : null,
+    source: validSource,
+    lang: lang === "en" ? "en" : "zh",
+  };
+}
+
+export function applyStatsTuiKey(state, key) {
+  if (!key || typeof key !== "string") return { state, action: "noop" };
+
+  if (key === "q" || key === "Q" || key === "\x03" || key === "\x1b") {
+    return { state, action: "quit" };
+  }
+  if (key === "r" || key === "R") {
+    return { state, action: "refresh" };
+  }
+  if (key >= "1" && key <= "7") {
+    const idx = Number.parseInt(key, 10) - 1;
+    const nextView = STATS_TUI_VIEWS[idx]?.id || state.view;
+    return { state: { ...state, view: nextView }, action: "render" };
+  }
+  if (key === "\x1b[C" || key === "\x1bOC" || key === "\t" || key === "n" || key === "N") {
+    const curIdx = STATS_TUI_VIEWS.findIndex((v) => v.id === state.view);
+    const nextIdx = (curIdx + 1) % STATS_TUI_VIEWS.length;
+    return { state: { ...state, view: STATS_TUI_VIEWS[nextIdx].id }, action: "render" };
+  }
+  if (
+    key === "\x1b[D" ||
+    key === "\x1bOD" ||
+    key === "\x1b[Z" ||
+    key === "h" ||
+    key === "H" ||
+    key === "p" ||
+    key === "P"
+  ) {
+    const curIdx = STATS_TUI_VIEWS.findIndex((v) => v.id === state.view);
+    const prevIdx = (curIdx - 1 + STATS_TUI_VIEWS.length) % STATS_TUI_VIEWS.length;
+    return { state: { ...state, view: STATS_TUI_VIEWS[prevIdx].id }, action: "render" };
+  }
+  if (key === "t" || key === "T" || key === "d" || key === "D") {
+    const curIdx = STATS_TUI_RANGES.findIndex((r) => r.id === state.rangeId);
+    const nextRange = STATS_TUI_RANGES[(curIdx + 1) % STATS_TUI_RANGES.length];
+    const nextView = state.view === "today" ? "daily" : state.view;
+    return {
+      state: { ...state, view: nextView, rangeId: nextRange.id, customDays: null },
+      action: "render",
+    };
+  }
+  if (key === "s" || key === "S") {
+    const curIdx = STATS_TUI_SOURCES.indexOf(state.source);
+    const nextSource = STATS_TUI_SOURCES[(curIdx + 1) % STATS_TUI_SOURCES.length];
+    return { state: { ...state, source: nextSource }, action: "render" };
+  }
+  if (key === "l" || key === "L") {
+    return {
+      state: { ...state, lang: state.lang === "en" ? "zh" : "en" },
+      action: "render",
+    };
+  }
+  return { state, action: "noop" };
+}
+
+export function renderStatsTuiFrame(
+  report,
+  tuiState,
+  { config = DEFAULT_CONFIG, theme = null, env = process.env, limit = 15 } = {}
+) {
+  const effectiveCfg = { ...config, lang: tuiState.lang };
+  const resolvedTheme = theme || resolveTheme(effectiveCfg.theme, effectiveCfg.colors, effectiveCfg.noColor);
+  const colorLevel = resolveColorLevel(effectiveCfg, resolvedTheme, env);
+  const isEn = tuiState.lang === "en";
+  const ascii = Boolean(effectiveCfg.ascii);
+
+  const tabs = STATS_TUI_VIEWS.map((v, idx) => {
+    const label = `${idx + 1} ${isEn ? v.en : v.zh}`;
+    const active = v.id === tuiState.view;
+    if (active) {
+      return style(`[${label}]`, { color: resolvedTheme.model, isBold: true, colorLevel });
+    }
+    return style(` ${label} `, { color: resolvedTheme.muted, colorLevel });
+  }).join(" ");
+
+  const rangeSpec =
+    STATS_TUI_RANGES.find((r) => r.id === tuiState.rangeId) || STATS_TUI_RANGES[0];
+  const rangeLabel =
+    tuiState.view === "today"
+      ? isEn
+        ? "Today"
+        : "今日"
+      : tuiState.customDays
+        ? `${tuiState.customDays}d`
+        : isEn
+          ? rangeSpec.en
+          : rangeSpec.zh;
+  const sourceLabels = isEn
+    ? { cli: "CLI", app: "App", ide: "IDE", all: "All" }
+    : { cli: "CLI", app: "App", ide: "IDE", all: "全部端" };
+  const metaBar = [
+    `${style(isEn ? "Range: " : "范围: ", { color: resolvedTheme.label, colorLevel })}${style(rangeLabel, { color: resolvedTheme.warn, isBold: true, colorLevel })}`,
+    `${style(isEn ? "Source: " : "来源: ", { color: resolvedTheme.label, colorLevel })}${style(sourceLabels[tuiState.source] || tuiState.source, { color: resolvedTheme.ok, isBold: true, colorLevel })}`,
+    `${style(isEn ? "Lang: " : "语言: ", { color: resolvedTheme.label, colorLevel })}${style(isEn ? "EN" : "中文", { color: resolvedTheme.value, colorLevel })}`,
+  ].join(style(ascii ? " | " : " · ", { color: resolvedTheme.sep, colorLevel }));
+
+  const table = renderStatsTable(report, {
+    config: effectiveCfg,
+    theme: resolvedTheme,
+    env,
+    limit,
+  });
+
+  const footer = style(
+    isEn
+      ? "Keys: ←/→ or 1-7 View · t Range · s Source · l Lang · r Refresh · q Quit"
+      : "快捷键：←/→ 或 1-7 切视图 · t 切范围 · s 切来源 · l 切中英文 · r 刷新 · q 退出",
+    { color: resolvedTheme.muted, colorLevel }
+  );
+
+  return [tabs, metaBar, "", table, "", footer].join("\n");
 }
 
 function escapeCsvCell(val) {

@@ -439,10 +439,19 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
   return { ok: errors.length === 0, errors, stats };
 }
 
-const isMain =
-  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+function isMainEntry(metaUrl) {
+  if (!process.argv[1]) return false;
+  const selfPath = fileURLToPath(metaUrl);
+  const argvPath = path.resolve(process.argv[1]);
+  if (argvPath === selfPath) return true;
+  try {
+    return fs.realpathSync(argvPath) === fs.realpathSync(selfPath);
+  } catch {
+    return false;
+  }
+}
 
-if (isMain) {
+if (isMainEntry(import.meta.url)) {
   const result = runAllChecks();
   if (!result.ok) {
     process.stderr.write(`agy-deck check failed (${result.errors.length} issue${result.errors.length === 1 ? "" : "s"}):\n`);

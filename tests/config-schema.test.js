@@ -171,6 +171,7 @@ test("CONFIG_SCHEMA covers all canonical keys and defaults self-validate", () =>
     "autoCompactRatio",
     "cacheTtlSeconds",
     "cacheTtlMode",
+    "hookMode",
   ];
 
   assert.deepEqual(Object.keys(CONFIG_SCHEMA).sort(), expectedKeys.slice().sort());
@@ -386,6 +387,17 @@ test("CONFIG_SCHEMA parity: valid and invalid values behave identically across f
         [" clock ", "clock"],
       ],
       invalid: ["relative", "timer", 1, false],
+    },
+    {
+      key: "hookMode",
+      alias: "hook-mode",
+      valid: [
+        ["auto", "auto"],
+        ["INLINE", "inline"],
+        [" inject ", "inject"],
+        ["passthrough", "passthrough"],
+      ],
+      invalid: ["terminate", "error", "off", 1, false],
     },
   ];
 

@@ -46,6 +46,7 @@
     "watch": "node src/index.js watch",
     "stats": "node src/index.js stats",
     "stats:today": "node src/index.js stats today",
+    "stats:tui": "node src/index.js stats -i",
     "themes": "node src/index.js themes",
     "styles": "node src/index.js styles",
     "doctor": "node src/index.js doctor",

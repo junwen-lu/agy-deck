@@ -7,7 +7,7 @@ import { resolveTheme } from "./theme.js";
 
 const SUBCOMMANDS = new Set([
   "init", "uninstall", "doctor", "config", "set", "unset",
-  "styles", "themes", "cache-ttl", "watch", "stats", "--help", "-h",
+  "styles", "themes", "cache-ttl", "watch", "stats", "hook", "--help", "-h",
 ]);
 
 async function readStdin() {

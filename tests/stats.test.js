@@ -6,15 +6,27 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripAnsi, visibleWidth } from "../src/ansi.js";
-import { handlePreInvocationHook, parseLocalSlashCommand } from "../src/hook.js";
+import {
+  detectAntigravitySurface,
+  handlePreInvocationHook,
+  parseLocalSlashCommand,
+  resolveHookMode,
+} from "../src/hook.js";
 import { computeUsageCostDetails } from "../src/pricing.js";
 import {
+  STATS_TUI_RANGES,
+  STATS_TUI_SOURCES,
+  STATS_TUI_VIEWS,
+  applyStatsTuiKey,
   collectUsageStats,
+  createStatsTuiState,
   formatLocalDateKey,
   formatModelDisplayName,
   formatStatsCsv,
+  parseFileUriToPath,
   renderStatsMarkdown,
   renderStatsTable,
+  renderStatsTuiFrame,
   scanTranscriptForStats,
   toIsoWeekKey,
 } from "../src/stats.js";
@@ -436,7 +448,98 @@ test("PreInvocation slash hook intercepts pure /stats & /agy-deck commands with 
   assert.equal(parseLocalSlashCommand("/agy-deck:stats models --days=30")?.opts.view, "models");
   assert.equal(parseLocalSlashCommand("/agy-deck stats projects --all")?.opts.all, true);
   assert.equal(parseLocalSlashCommand("/agy-deck doctor")?.command, "doctor");
+  assert.equal(parseLocalSlashCommand("/agy-deck:agy-deck doctor")?.command, "doctor");
   assert.equal(parseLocalSlashCommand("/agy-deck set theme dracula")?.opts.value, "dracula");
+  assert.equal(parseLocalSlashCommand("/stats --source=all")?.opts.sourceExplicit, true);
+  assert.equal(parseLocalSlashCommand("/stats")?.opts.sourceExplicit, false);
+
+  // Shorthand ranges, Chinese views, source= shorthand, and /agy-deck hook switcher
+  assert.equal(parseLocalSlashCommand("/stats 30d")?.opts.days, 30);
+  assert.equal(parseLocalSlashCommand("/stats 2w")?.opts.days, 14);
+  assert.equal(parseLocalSlashCommand("/stats 1d")?.opts.view, "today");
+  assert.equal(parseLocalSlashCommand("/stats all")?.opts.all, true);
+  assert.deepEqual(
+    {
+      view: parseLocalSlashCommand("/stats models 30d")?.opts.view,
+      days: parseLocalSlashCommand("/stats models 30d")?.opts.days,
+    },
+    { view: "models", days: 30 }
+  );
+  assert.deepEqual(
+    {
+      view: parseLocalSlashCommand("/stats 30d projects")?.opts.view,
+      days: parseLocalSlashCommand("/stats 30d projects")?.opts.days,
+    },
+    { view: "projects", days: 30 }
+  );
+  assert.equal(parseLocalSlashCommand("/stats 今日")?.opts.view, "today");
+  assert.equal(parseLocalSlashCommand("/stats 模型 全部")?.opts.view, "models");
+  assert.equal(parseLocalSlashCommand("/stats 模型 全部")?.opts.all, true);
+  assert.equal(parseLocalSlashCommand("/stats source=all")?.opts.source, "all");
+  assert.equal(parseLocalSlashCommand("/stats source=all")?.opts.sourceExplicit, true);
+  assert.equal(parseLocalSlashCommand("/agy-deck hook")?.command, "hook");
+  assert.equal(parseLocalSlashCommand("/agy-deck hook")?.opts.mode, null);
+  assert.equal(parseLocalSlashCommand("/agy-deck hook inline")?.opts.mode, "inline");
+
+  // Interactive switching triggers MUST fall through to the LLM (ask_question workflow)
+  assert.equal(parseLocalSlashCommand("/stats -i"), null);
+  assert.equal(parseLocalSlashCommand("/stats --interactive"), null);
+  assert.equal(parseLocalSlashCommand("/stats --tui"), null);
+  assert.equal(parseLocalSlashCommand("/stats switch"), null);
+  assert.equal(parseLocalSlashCommand("/stats 切换"), null);
+
+  // Surface detection across macOS/Linux/Windows paths
+  assert.equal(
+    detectAntigravitySurface({
+      transcriptPath: "/Users/me/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript_full.jsonl",
+    }),
+    "cli"
+  );
+  assert.equal(
+    detectAntigravitySurface({
+      artifactDirectoryPath: "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\c1",
+    }),
+    "cli"
+  );
+  assert.equal(
+    detectAntigravitySurface({
+      transcriptPath: "/Users/me/.gemini/antigravity/brain/c1/transcript.jsonl",
+    }),
+    "app"
+  );
+  assert.equal(
+    detectAntigravitySurface({
+      artifactDirectoryPath: "C:\\Users\\me\\.gemini\\antigravity-ide\\brain\\c1",
+    }),
+    "ide"
+  );
+  assert.equal(detectAntigravitySurface({}), "unknown");
+
+  // Delivery mode resolution: CLI auto-selects inject, App/IDE/unknown auto-select inline
+  assert.equal(
+    resolveHookMode({ transcriptPath: "/home/u/.gemini/antigravity-cli/brain/c1/t.jsonl" }, { hookMode: "auto" }),
+    "inject"
+  );
+  assert.equal(
+    resolveHookMode({ transcriptPath: "/home/u/.gemini/antigravity/brain/c1/t.jsonl" }, { hookMode: "auto" }),
+    "inline"
+  );
+  assert.equal(
+    resolveHookMode({ transcriptPath: "/home/u/.gemini/antigravity-ide/brain/c1/t.jsonl" }, { hookMode: "auto" }),
+    "inline"
+  );
+  assert.equal(
+    resolveHookMode({ transcriptPath: "/home/u/.gemini/antigravity-cli/brain/c1/t.jsonl" }, { hookMode: "inline" }),
+    "inline"
+  );
+  assert.equal(
+    resolveHookMode({ transcriptPath: "/home/u/.gemini/antigravity/brain/c1/t.jsonl" }, { hookMode: "inject" }),
+    "inject"
+  );
+  assert.equal(
+    resolveHookMode({ transcriptPath: "/home/u/.gemini/antigravity-cli/brain/c1/t.jsonl" }, { hookMode: "passthrough" }),
+    "passthrough"
+  );
 
   // Natural language prompts and unknown commands MUST return null so the LLM handles them
   assert.equal(parseLocalSlashCommand("hello world"), null);
@@ -456,6 +559,8 @@ test("PreInvocation slash hook intercepts pure /stats & /agy-deck commands with 
     const cfgDir = path.join(tmpDir, "cfg");
     const cacheDir = path.join(tmpDir, "cache");
     const env = { ...process.env, XDG_CONFIG_HOME: cfgDir, XDG_CACHE_HOME: cacheDir };
+    delete env.AGY_DECK_HOOK_MODE;
+    delete env.AGY_SOLBAR_HOOK_MODE;
 
     writeTranscript(brainDir, "conv-hook-1", [
       { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: new Date().toISOString() },
@@ -482,6 +587,144 @@ test("PreInvocation slash hook intercepts pure /stats & /agy-deck commands with 
     assert.match(md, /### ✦ agy-deck Usage Stats/);
     assert.match(md, /\| Date \| Sess \| Turns \|/);
     assert.match(md, /\*\*Cache Saved\*\*/);
+
+    // Pure /stats on Antigravity CLI auto-switches to zero-tool pre-computed systemMessage injection
+    // (no terminationBehavior and no metadata.user_markdown so CLI never renders a blank turn)
+    const cliHookRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: `/agy-deck:stats today --brain-dir=${brainDir} --en`,
+        transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript_full.jsonl",
+      },
+      { env }
+    );
+    assert.equal("terminationBehavior" in cliHookRes, false);
+    assert.equal(cliHookRes.injectSteps.length, 1);
+    assert.equal("metadata" in cliHookRes.injectSteps[0].systemMessage, false);
+    const cliSysText = cliHookRes.injectSteps[0].systemMessage.systemMessage;
+    assert.match(cliSysText, /\[agy-deck pre-computed output for `\/agy-deck:stats/);
+    assert.match(cliSysText, /### ✦ agy-deck Usage Stats/);
+    assert.match(cliSysText, /\| Date \| Sess \| Turns \|/);
+
+    // Explicit AGY_DECK_HOOK_MODE overrides auto detection on CLI
+    const cliInlineRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: `/agy-deck:stats today --brain-dir=${brainDir} --en`,
+        transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/conv-1/transcript.jsonl",
+      },
+      { env: { ...env, AGY_DECK_HOOK_MODE: "inline" } }
+    );
+    assert.equal(cliInlineRes.terminationBehavior, "terminate");
+    assert.match(cliInlineRes.injectSteps[0].systemMessage.metadata.user_markdown, /### ✦ agy-deck Usage Stats/);
+
+    const passthroughRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: `/agy-deck:stats today --brain-dir=${brainDir} --en`,
+        transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/conv-1/transcript.jsonl",
+      },
+      { env: { ...env, AGY_DECK_HOOK_MODE: "passthrough" } }
+    );
+    assert.deepEqual(passthroughRes, {});
+
+    // Surface-aware default --source: App defaults to "app", IDE defaults to "ide", explicit --source wins
+    const isolatedGeminiHome = path.join(tmpDir, ".gemini");
+    writeTranscript(path.join(isolatedGeminiHome, "antigravity", "brain"), "conv-app-1", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: new Date().toISOString() },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-neon-xhigh",
+        created_at: new Date().toISOString(),
+        input_tokens: 10_000,
+        cache_read_tokens: 90_000,
+        output_tokens: 1_000,
+      },
+    ]);
+    const isolatedHomeEnv = { ...env, AGY_GEMINI_HOME: isolatedGeminiHome };
+
+    const appJsonRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: "/stats --json --no-cache",
+        transcriptPath: "/Users/dev/.gemini/antigravity/brain/conv-app/transcript.jsonl",
+      },
+      { env: isolatedHomeEnv }
+    );
+    assert.equal(appJsonRes.terminationBehavior, "terminate");
+    assert.match(appJsonRes.injectSteps[0].systemMessage.metadata.user_markdown, /"source": "app"/);
+    assert.match(appJsonRes.injectSteps[0].systemMessage.metadata.user_markdown, /"sessions": 1/);
+
+    const ideJsonRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: "/stats --json --no-cache",
+        artifactDirectoryPath: "C:\\Users\\dev\\.gemini\\antigravity-ide\\brain\\conv-ide",
+      },
+      { env: isolatedHomeEnv }
+    );
+    assert.equal(ideJsonRes.terminationBehavior, "terminate");
+    assert.match(ideJsonRes.injectSteps[0].systemMessage.metadata.user_markdown, /"source": "ide"/);
+
+    const explicitSourceRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: "/stats --source=all --json --no-cache",
+        transcriptPath: "/Users/dev/.gemini/antigravity/brain/conv-app/transcript.jsonl",
+      },
+      { env: isolatedHomeEnv }
+    );
+    assert.match(explicitSourceRes.injectSteps[0].systemMessage.metadata.user_markdown, /"source": "all"/);
+
+    // Namespaced /agy-deck:agy-deck doctor reports hook mode & active surface
+    const doctorRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: "/agy-deck:agy-deck doctor --en",
+        transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/conv-1/transcript.jsonl",
+      },
+      { env }
+    );
+    assert.equal("terminationBehavior" in doctorRes, false);
+    assert.match(
+      doctorRes.injectSteps[0].systemMessage.systemMessage,
+      /mode=`auto` → `inject` · surface=`cli`/
+    );
+
+    // /agy-deck hook inspection and mode switching
+    const hookInfoRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: "/agy-deck hook --en",
+        transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/conv-1/transcript.jsonl",
+      },
+      { env }
+    );
+    assert.match(
+      hookInfoRes.injectSteps[0].systemMessage.systemMessage,
+      /Configured\*\*: `auto` → \*\*Effective\*\*: `inject`/
+    );
+
+    const hookSwitchRes = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: "/agy-deck hook inline --en",
+        transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/conv-1/transcript.jsonl",
+      },
+      { env }
+    );
+    // Uses prior delivery mode (inject) so confirmation is visible even when switching to inline on CLI
+    assert.equal("terminationBehavior" in hookSwitchRes, false);
+    assert.match(
+      hookSwitchRes.injectSteps[0].systemMessage.systemMessage,
+      /Updated `hookMode = "inline"`/
+    );
+    // Reset back to auto for subsequent assertions sharing cfgDir
+    await handlePreInvocationHook(
+      { invocationNum: 0, lastUserInput: "/agy-deck hook auto --en" },
+      { env }
+    );
 
     // Pure /agy-deck set works cleanly via hook
     const setRes = await handlePreInvocationHook(
@@ -524,6 +767,251 @@ test("PreInvocation slash hook intercepts pure /stats & /agy-deck commands with 
       env,
     });
     assert.deepEqual(JSON.parse(badOut), {});
+
+    // Symlinked invocation (e.g. ~/.gemini/config/plugins/agy-deck -> ~/code/agy-deck)
+    // must still detect itself as the main entry via realpathSync and output valid JSON
+    const linkDir = path.join(tmpDir, "symlink-plugin");
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(path.resolve(__dirname, ".."), linkDir, "dir");
+      symlinkCreated = true;
+    } catch {
+      // Skip on platforms without symlink permissions (e.g. unprivileged Windows)
+    }
+    if (symlinkCreated) {
+      const linkedHook = path.join(linkDir, "src", "hook.js");
+      const symOut = execFileSync(process.execPath, [linkedHook], {
+        input: JSON.stringify({
+          invocationNum: 0,
+          lastUserInput: `/agy-deck:stats today --brain-dir=${brainDir} --en`,
+          transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/c1/transcript.jsonl",
+        }),
+        encoding: "utf8",
+        env,
+      });
+      const symParsed = JSON.parse(symOut);
+      assert.equal("terminationBehavior" in symParsed, false);
+      assert.match(
+        symParsed.injectSteps[0].systemMessage.systemMessage,
+        /### ✦ agy-deck Usage Stats/
+      );
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("SQLite conversation_summaries attribution, symlink project merging, GFM-safe Markdown, and TUI state engine", () => {
+  // parseFileUriToPath cross-platform checks
+  assert.equal(parseFileUriToPath("file:///Users/dev/my%20repo"), "/Users/dev/my repo");
+  assert.equal(parseFileUriToPath("file:///C:/Users/dev/proj"), "C:/Users/dev/proj");
+  assert.equal(parseFileUriToPath("/plain/path"), "/plain/path");
+  assert.equal(parseFileUriToPath(""), null);
+
+  const tmpDir = makeTempDir();
+  try {
+    const geminiHome = path.join(tmpDir, ".gemini");
+    const cliRoot = path.join(geminiHome, "antigravity-cli");
+    const brainDir = path.join(cliRoot, "brain");
+    const realRepo = path.join(tmpDir, "real-workspace");
+    const tildeRepo = path.join(tmpDir, "demo~tilde~proj");
+    fs.mkdirSync(realRepo, { recursive: true });
+    fs.mkdirSync(tildeRepo, { recursive: true });
+    fs.mkdirSync(brainDir, { recursive: true });
+
+    const linkRepo = path.join(tmpDir, "link-workspace");
+    let hasSymlink = false;
+    try {
+      fs.symlinkSync(realRepo, linkRepo, "dir");
+      hasSymlink = true;
+    } catch {
+      // Skip symlink merge check on restricted Windows environments
+    }
+
+    const nowIso = new Date().toISOString();
+    writeTranscript(brainDir, "conv-main", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-neon-xhigh",
+        created_at: nowIso,
+        input_tokens: 40_000,
+        cache_read_tokens: 360_000,
+        output_tokens: 4_000,
+      },
+    ]);
+    writeTranscript(brainDir, "conv-link", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-neon-low",
+        created_at: nowIso,
+        input_tokens: 20_000,
+        cache_read_tokens: 180_000,
+        output_tokens: 2_000,
+      },
+    ]);
+    writeTranscript(brainDir, "conv-child", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-helium-xhigh",
+        created_at: nowIso,
+        input_tokens: 10_000,
+        cache_read_tokens: 90_000,
+        output_tokens: 1_000,
+      },
+    ]);
+    writeTranscript(brainDir, "conv-tilde", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "claude-opus-5-5-high",
+        created_at: nowIso,
+        input_tokens: 10_000,
+        cache_read_tokens: 50_000,
+        output_tokens: 1_000,
+      },
+    ]);
+    writeTranscript(brainDir, "conv-orphan-sub", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-neon-low",
+        created_at: nowIso,
+        input_tokens: 5_000,
+        cache_read_tokens: 20_000,
+        output_tokens: 500,
+      },
+    ]);
+
+    const sqlite =
+      typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("node:sqlite") : null;
+    if (sqlite?.DatabaseSync) {
+      const dbPath = path.join(cliRoot, "conversation_summaries.db");
+      const db = new sqlite.DatabaseSync(dbPath);
+      db.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          workspace_uris TEXT NOT NULL DEFAULT '[]',
+          parent_conversation_id TEXT NOT NULL DEFAULT '',
+          spawner_conversation_id TEXT NOT NULL DEFAULT '',
+          non_top_level NUMERIC NOT NULL DEFAULT 0,
+          title TEXT NOT NULL DEFAULT ''
+        );
+      `);
+      const ins = db.prepare(
+        "INSERT INTO conversation_summaries (conversation_id, workspace_uris, parent_conversation_id, spawner_conversation_id, non_top_level, title) VALUES (?, ?, ?, ?, ?, ?)"
+      );
+      const toUri = (p) => `file://${p.startsWith("/") ? "" : "/"}${p.replace(/\\/g, "/")}`;
+      ins.run("conv-main", JSON.stringify([toUri(realRepo)]), "", "", 0, "Main feature");
+      ins.run("conv-link", JSON.stringify([toUri(hasSymlink ? linkRepo : realRepo)]), "", "", 0, "Via symlink");
+      ins.run("conv-child", "[]", "conv-main", "", 1, "Child worker");
+      ins.run("conv-tilde", JSON.stringify([toUri(tildeRepo)]), "", "", 0, "Tilde~test");
+      ins.run("conv-orphan-sub", "[]", "", "", 1, "");
+      db.close();
+
+      const env = {
+        ...process.env,
+        AGY_GEMINI_HOME: geminiHome,
+        XDG_CONFIG_HOME: path.join(tmpDir, "cfg"),
+        XDG_CACHE_HOME: path.join(tmpDir, "cache"),
+      };
+      const report = collectUsageStats({ view: "daily", env, useCache: false });
+
+      // conv-main + conv-link (symlink) + conv-child (inherited parent) MUST merge into one project!
+      const mergedProj = report.projects.find((p) => p.label === "real-workspace");
+      assert.ok(mergedProj, "Expected real-workspace project from SQLite");
+      assert.equal(mergedProj.sessions, 3);
+
+      // Orphan non_top_level session is classified as subagent/swarm rather than unknown
+      assert.ok(report.projects.some((p) => p.label === "(子代理 / Swarm)"));
+      assert.equal(report.projects.some((p) => p.label === "(未知项目)"), false);
+
+      // Session title populated from SQLite
+      const mainSess = report.sessions.find((s) => s.conversationId === "conv-main");
+      assert.equal(mainSess?.title, "Main feature");
+
+      // GFM strikethrough guard: NO unescaped ~...~ outside backticks on any line of renderStatsMarkdown
+      const md = renderStatsMarkdown(report, { config: { lang: "zh" } });
+      for (const line of md.split("\n")) {
+        const outsideCode = line.replace(/`[^`]*`/g, "").replace(/\\~/g, "");
+        assert.equal(
+          /~[^~]+~/.test(outsideCode),
+          false,
+          `GFM strikethrough hazard found on line: ${line}`
+        );
+      }
+      assert.match(md, /快捷切换：/);
+      assert.match(md, /agy-deck stats -i/);
+
+      // CLI shorthand & hook subcommand + non-TTY TUI single-frame fallback
+      const envIso = { ...env };
+      delete envIso.NO_COLOR;
+      const shOut = stripAnsi(
+        execFileSync(process.execPath, [CLI_ENTRY, "stats", "models", "30d", "--no-color"], {
+          encoding: "utf8",
+          env: envIso,
+        })
+      );
+      assert.match(shOut, /Gemini Neon \(XHigh\)/);
+
+      const tuiOut = stripAnsi(
+        execFileSync(process.execPath, [CLI_ENTRY, "stats", "-i", "--no-color", "--en"], {
+          encoding: "utf8",
+          env: envIso,
+        })
+      );
+      assert.match(tuiOut, /\[2 Daily\]/);
+      assert.match(tuiOut, /Range: 7d/);
+      assert.match(tuiOut, /Keys: ←\/→ or 1-7 View/);
+
+      const hookCliOut = execFileSync(process.execPath, [CLI_ENTRY, "hook", "inject", "--en"], {
+        encoding: "utf8",
+        env: envIso,
+      });
+      assert.match(hookCliOut, /Updated hookMode = "inject"/);
+
+      // Pure TUI state transitions
+      let st = createStatsTuiState({ view: "daily", days: 7, source: "cli", lang: "zh" });
+      assert.equal(st.view, "daily");
+      assert.equal(st.rangeId, "7d");
+
+      st = applyStatsTuiKey(st, "5").state;
+      assert.equal(st.view, "models");
+      st = applyStatsTuiKey(st, "\x1b[C").state;
+      assert.equal(st.view, "projects");
+      st = applyStatsTuiKey(st, "\x1bOD").state;
+      assert.equal(st.view, "models");
+      st = applyStatsTuiKey(st, "1").state;
+      assert.equal(st.view, "today");
+      // Pressing 't' from today leaves today -> daily and advances range
+      st = applyStatsTuiKey(st, "t").state;
+      assert.equal(st.view, "daily");
+      assert.equal(st.rangeId, "14d");
+      st = applyStatsTuiKey(st, "s").state;
+      assert.equal(st.source, "all");
+      st = applyStatsTuiKey(st, "l").state;
+      assert.equal(st.lang, "en");
+      assert.equal(applyStatsTuiKey(st, "r").action, "refresh");
+      assert.equal(applyStatsTuiKey(st, "q").action, "quit");
+      assert.equal(applyStatsTuiKey(st, "\x03").action, "quit");
+      assert.equal(STATS_TUI_VIEWS.length, 7);
+      assert.ok(STATS_TUI_RANGES.some((r) => r.id === "all"));
+      assert.ok(STATS_TUI_SOURCES.includes("all"));
+
+      const renderedFrame = stripAnsi(
+        renderStatsTuiFrame(report, st, { config: { noColor: true, lang: "en" } })
+      );
+      assert.match(renderedFrame, /\[2 Daily\]/);
+      assert.match(renderedFrame, /Range: 14d/);
+      assert.match(renderedFrame, /Source: All/);
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
