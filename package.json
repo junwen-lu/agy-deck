@@ -44,7 +44,9 @@
     "themes": "node src/index.js themes",
     "styles": "node src/index.js styles",
     "doctor": "node src/index.js doctor",
-    "test": "node --test tests/"
+    "check": "node scripts/check.js",
+    "test": "node --test tests/",
+    "verify": "npm run check && npm test"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -39,6 +39,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
+      - name: Run standards & architecture checks
+        run: npm run check
+
       - name: Run unit tests
         run: npm test
 

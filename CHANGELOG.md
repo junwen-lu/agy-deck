@@ -16,6 +16,7 @@ All notable changes to `agy-solbar` are documented in this file.
 - **Shared foundational utilities**: Extracted `src/fs-utils.js` (`expandHome`, `readJsonObject`, `writeJsonAtomic`), `src/format.js` (12 pure formatters, re-exported by `src/render.js`), `src/parse-core.js` (re-exported by `src/parse.js`), and unified `resolveColorLevel` in `src/ansi.js` + `clampPct` in `src/quota.js`.
 - **Theme cleanup & hardening (`src/theme.js`)**: Removed unused `paceNeedle` / `paceOverNeedle` fields across all 9 themes and hardened theme lookup/override merging with `Object.hasOwn`.
 - **Expanded test suite (`tests/`)**: Added dedicated `perf-engine.test.js`, `config-schema.test.js`, and `cli-hotpath.test.js` suites while keeping 100% public export compatibility.
+- **Zero-dependency coding standards & architecture gatekeeper (`npm run check`)**: Added `.editorconfig`, `.gitattributes`, `CONTRIBUTING.md`, and `scripts/check.js` (wired into CI) to enforce syntax, LF/whitespace hygiene, `node:` ESM imports, L0–L5 acyclic layering, manifest version sync, and `stdin` hot-path isolation with zero `devDependencies`.
 
 ## [v0.2.0] - 2026-12-30
 

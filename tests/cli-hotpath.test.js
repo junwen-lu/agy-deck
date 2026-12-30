@@ -10,6 +10,7 @@ import * as formatMod from "../src/format.js";
 import { renderLiveWatchFrame, resolveCacheTtlStatus } from "../src/live.js";
 import * as renderMod from "../src/render.js";
 import { resolveTheme } from "../src/theme.js";
+import { extractImportSpecifiers, runAllChecks } from "../scripts/check.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -287,17 +288,16 @@ test("src/index.js static import hygiene keeps non-hot-path modules out of the s
   ]);
 
   // Verify the ENTIRE transitive static ESM import/export graph from src/index.js
-  // excludes demo.js, commands.js, setup.js, live.js, and readline.
+  // (including multi-line imports) excludes demo.js, commands.js, setup.js, live.js, and readline.
   const visited = new Set();
   const stack = [CLI_ENTRY];
-  const staticSpecRe = /^\s*(?:import|export)\b[^;\n]*?\bfrom\s+["']([^"']+)["']/gm;
   while (stack.length > 0) {
     const file = stack.pop();
     if (visited.has(file)) continue;
     visited.add(file);
     const content = fs.readFileSync(file, "utf8");
-    for (const m of content.matchAll(staticSpecRe)) {
-      const spec = m[1];
+    const { staticSpecifiers } = extractImportSpecifiers(content);
+    for (const spec of staticSpecifiers) {
       assert.ok(
         !spec.includes("readline"),
         `Hot-path transitive graph must not import ${spec} (from ${path.basename(file)})`
@@ -473,6 +473,62 @@ test("end-to-end CLI smoke tests cover stdin hot path and lazy-loaded subcommand
       })
     );
     assert.match(watchOut, /Waiting for agy session/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("scripts/check.js passes on this repo and catches hygiene, layering, manifest, and hot-path violations", () => {
+  const realRes = runAllChecks();
+  assert.equal(realRes.ok, true, `Expected clean repo check, got:\n${realRes.errors.join("\n")}`);
+  assert.ok(realRes.stats.srcModules >= 17);
+
+  // Synthetic broken repo fixture verifying every guardrail actually triggers
+  const tmpDir = makeTempDir();
+  try {
+    fs.mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      `${JSON.stringify({
+        name: "fixture",
+        version: "1.0.0",
+        type: "module",
+        dependencies: { leftpad: "1.0.0" },
+        files: ["src/"],
+      }, null, 2)}\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, "plugin.json"),
+      `${JSON.stringify({ name: "fixture", version: "2.0.0" }, null, 2)}\n`,
+      "utf8"
+    );
+    // Upward layer violation (L0 ansi.js -> L1 config.js) + bare builtin + hasOwnProperty + CRLF
+    fs.writeFileSync(
+      path.join(tmpDir, "src/ansi.js"),
+      'import fs from "fs";\r\nimport "./config.js";\r\nexport const x = ({}).hasOwnProperty("a");\r\n',
+      "utf8"
+    );
+    fs.writeFileSync(path.join(tmpDir, "src/config.js"), "export const cfg = 1;\n", "utf8");
+    fs.writeFileSync(path.join(tmpDir, "src/demo.js"), "export const d = 1;\n", "utf8");
+    // Missing shebang + hot-path cold module leak (index.js -> demo.js)
+    fs.writeFileSync(
+      path.join(tmpDir, "src/index.js"),
+      'import "./demo.js";\nconsole.log("ok");\n',
+      "utf8"
+    );
+
+    const bad = runAllChecks({ rootDir: tmpDir });
+    assert.equal(bad.ok, false);
+    const joined = bad.errors.join("\n");
+    assert.match(joined, /\[manifest\] version mismatch/);
+    assert.match(joined, /\[zero-deps\]/);
+    assert.match(joined, /\[hygiene\] src\/ansi\.js: contains CRLF/);
+    assert.match(joined, /\[imports\] src\/ansi\.js: non-relative import "fs"/);
+    assert.match(joined, /\[safety\] src\/ansi\.js: use Object\.hasOwn/);
+    assert.match(joined, /\[layers\] src\/ansi\.js \(L0\) must not statically import src\/config\.js \(L1\)/);
+    assert.match(joined, /\[shebang\] src\/index\.js/);
+    assert.match(joined, /\[hot-path\] src\/index\.js transitively statically imports cold module src\/demo\.js/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

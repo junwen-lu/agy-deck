@@ -12,6 +12,9 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 
 - `LICENSE` — MIT license
 - `CHANGELOG.md` — release notes
+- `CONTRIBUTING.md` — human contributor guide & coding standards
+- `.editorconfig` / `.gitattributes` — cross-platform UTF-8 / LF / 2-space formatting guardrails
+- `scripts/check.js` — zero-dependency syntax, hygiene, layering DAG, and hot-path verifier (`npm run check`)
 - `assets/` — Retina preview, pacing semantics, and theme comparison screenshots
 - `plugin.json` — Antigravity plugin manifest
 - `skills/agy-solbar/SKILL.md` — bundled plugin skill
@@ -35,7 +38,12 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 - `src/index.js` — lightweight hot-path CLI entrypoint (loads only 5 hot-path modules on `stdin`, dynamically imports `commands.js` for subcommands)
 - `tests/` — `node:test` verification suite (`statusline.test.js`, `perf-engine.test.js`, `config-schema.test.js`, `cli-hotpath.test.js`)
 
-## Rules
+## Coding Standards & Rules
 
-- Keep every edit backed by tests (`npm test`).
-- Do not modify `~/.gemini/antigravity-cli/settings.json` without explicit user confirmation.
+- **Verify before finishing**: Run `npm run verify` (`npm run check && npm test`) and keep every behavioral edit backed by tests in `tests/`.
+- **Zero dependencies & ESM**: Never add runtime dependencies; use explicit `node:` prefixes for Node built-ins and explicit `.js` extensions for relative imports.
+- **Formatting**: UTF-8 (no BOM), LF line endings, 2-space indent, double quotes, semicolons, single trailing newline, zero trailing whitespace.
+- **Strict downward layering (`src/`)**: Respect L0 (`ansi`, `format`, `fs-utils`, `pricing`, `theme`, `demo`) -> L1 (`config`, `state`, `transcript`, `setup`) -> L2 (`quota`, `render`) -> L3 (`parse-core`) -> L4 (`live`, `parse`) -> L5 (`commands`, `index`). Any new `src/*.js` module must be registered in `scripts/check.js` (`MODULE_LAYERS`).
+- **Hot-path isolation**: `src/index.js` must never statically (directly or transitively) import `commands.js`, `setup.js`, `live.js`, `demo.js`, `parse.js`, or `node:readline*`; `src/commands.js` must keep `setup.js` dynamically imported.
+- **Config & safety**: Define config options declaratively in `CONFIG_SCHEMA` (`src/config.js`), use `Object.hasOwn()` for dynamic key checks (never `in` or `hasOwnProperty`), use `writeJsonAtomic` (`src/fs-utils.js`) for persistence, and keep `package.json` & `plugin.json` versions synchronized.
+- **Commits & user config**: Follow Conventional Commits (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `test:`, `chore:`). Do not modify `~/.gemini/antigravity-cli/settings.json` without explicit user confirmation.
