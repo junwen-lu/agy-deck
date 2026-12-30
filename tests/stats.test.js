@@ -6,12 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripAnsi, visibleWidth } from "../src/ansi.js";
+import { handlePreInvocationHook, parseLocalSlashCommand } from "../src/hook.js";
 import { computeUsageCostDetails } from "../src/pricing.js";
 import {
   collectUsageStats,
   formatLocalDateKey,
   formatModelDisplayName,
   formatStatsCsv,
+  renderStatsMarkdown,
   renderStatsTable,
   scanTranscriptForStats,
   toIsoWeekKey,
@@ -20,6 +22,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const CLI_ENTRY = path.resolve(__dirname, "../src/index.js");
+const HOOK_ENTRY = path.resolve(__dirname, "../src/hook.js");
 
 function makeTempDir() {
   const base = process.env.TMPDIR || os.tmpdir();
@@ -421,6 +424,106 @@ test("CLI end-to-end smoke tests for agy-deck stats subcommands, JSON/CSV export
       assert.match(String(err.stderr), /unknown view "bogus-view"/);
     }
     assert.equal(failed, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PreInvocation slash hook intercepts pure /stats & /agy-deck commands with zero LLM tokens and passes prose through", async () => {
+  // Parser checks
+  assert.deepEqual(parseLocalSlashCommand("/stats")?.command, "stats");
+  assert.equal(parseLocalSlashCommand("/stats today")?.opts.view, "today");
+  assert.equal(parseLocalSlashCommand("/agy-deck:stats models --days=30")?.opts.view, "models");
+  assert.equal(parseLocalSlashCommand("/agy-deck stats projects --all")?.opts.all, true);
+  assert.equal(parseLocalSlashCommand("/agy-deck doctor")?.command, "doctor");
+  assert.equal(parseLocalSlashCommand("/agy-deck set theme dracula")?.opts.value, "dracula");
+
+  // Natural language prompts and unknown commands MUST return null so the LLM handles them
+  assert.equal(parseLocalSlashCommand("hello world"), null);
+  assert.equal(parseLocalSlashCommand("/stats 帮我分析为什么昨天那么贵"), null);
+  assert.equal(parseLocalSlashCommand("/stats why was yesterday expensive"), null);
+  assert.equal(parseLocalSlashCommand("/compact"), null);
+
+  // Follow-up invocations inside a turn (invocationNum > 0) always exit immediately with {}
+  assert.deepEqual(
+    await handlePreInvocationHook({ invocationNum: 1, lastUserInput: "/stats" }),
+    {}
+  );
+
+  const tmpDir = makeTempDir();
+  try {
+    const brainDir = path.join(tmpDir, "brain");
+    const cfgDir = path.join(tmpDir, "cfg");
+    const cacheDir = path.join(tmpDir, "cache");
+    const env = { ...process.env, XDG_CONFIG_HOME: cfgDir, XDG_CACHE_HOME: cacheDir };
+
+    writeTranscript(brainDir, "conv-hook-1", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: new Date().toISOString() },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-neon-xhigh",
+        created_at: new Date().toISOString(),
+        input_tokens: 50_000,
+        cache_read_tokens: 450_000,
+        output_tokens: 5_000,
+      },
+    ]);
+
+    // Pure /stats invocation returns strict PreInvocationHookResult with inline user_markdown & terminate
+    const hookRes = await handlePreInvocationHook(
+      { invocationNum: 0, lastUserInput: `/stats today --brain-dir=${brainDir} --en` },
+      { env }
+    );
+    assert.equal(hookRes.terminationBehavior, "terminate");
+    assert.equal(hookRes.injectSteps.length, 1);
+    assert.equal(hookRes.injectSteps[0].systemMessage.systemMessage, "");
+    const md = hookRes.injectSteps[0].systemMessage.metadata.user_markdown;
+    assert.match(md, /### ✦ agy-deck Usage Stats/);
+    assert.match(md, /\| Date \| Sess \| Turns \|/);
+    assert.match(md, /\*\*Cache Saved\*\*/);
+
+    // Pure /agy-deck set works cleanly via hook
+    const setRes = await handlePreInvocationHook(
+      { invocationNum: 0, lastUserInput: "/agy-deck set theme dracula --en" },
+      { env }
+    );
+    assert.equal(setRes.terminationBehavior, "terminate");
+    assert.match(setRes.injectSteps[0].systemMessage.metadata.user_markdown, /theme = "dracula"/);
+
+    // renderStatsMarkdown direct check
+    const report = collectUsageStats({ view: "models", brainDir, env, useCache: false });
+    const mdModels = renderStatsMarkdown(report, { config: { lang: "zh" } });
+    assert.match(mdModels, /\| 模型 \| 调用 \|/);
+
+    // End-to-end subprocess check for node src/hook.js (strict JSON stdin -> stdout)
+    const rawOut = execFileSync(process.execPath, [HOOK_ENTRY], {
+      input: JSON.stringify({
+        invocationNum: 0,
+        lastUserInput: `/agy-deck stats today --brain-dir=${brainDir}`,
+      }),
+      encoding: "utf8",
+      env,
+    });
+    const parsedOut = JSON.parse(rawOut);
+    assert.equal(parsedOut.terminationBehavior, "terminate");
+    assert.match(parsedOut.injectSteps[0].systemMessage.metadata.user_markdown, /agy-deck 用量与账单统计/);
+
+    // Non-matching prompt passes through cleanly with {}
+    const passOut = execFileSync(process.execPath, [HOOK_ENTRY], {
+      input: JSON.stringify({ invocationNum: 0, lastUserInput: "explain this function" }),
+      encoding: "utf8",
+      env,
+    });
+    assert.deepEqual(JSON.parse(passOut), {});
+
+    // Malformed stdin fails open with {}
+    const badOut = execFileSync(process.execPath, [HOOK_ENTRY], {
+      input: "{invalid",
+      encoding: "utf8",
+      env,
+    });
+    assert.deepEqual(JSON.parse(badOut), {});
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

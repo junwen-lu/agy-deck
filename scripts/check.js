@@ -33,11 +33,13 @@ export const MODULE_LAYERS = Object.freeze({
   "parse.js": 4,
   "stats.js": 4,
   "commands.js": 5,
+  "hook.js": 5,
   "index.js": 5,
 });
 
 const COLD_HOTPATH_MODULES = new Set([
   "commands.js",
+  "hook.js",
   "setup.js",
   "live.js",
   "demo.js",
@@ -50,6 +52,7 @@ const REQUIRED_PACK_FILES = [
   "src/",
   "rules/",
   "skills/",
+  "hooks.json",
   "plugin.json",
   "README.md",
   "README.zh-CN.md",
@@ -213,11 +216,25 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
     }
   }
 
+  // Validate hooks.json if present
+  const hooksPath = path.join(rootDir, "hooks.json");
+  if (fs.existsSync(hooksPath)) {
+    try {
+      const parsedHooks = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
+      if (!parsedHooks || typeof parsedHooks !== "object" || Array.isArray(parsedHooks)) {
+        errors.push(`[manifest] hooks.json must be a JSON object`);
+      }
+    } catch (err) {
+      errors.push(`[manifest] hooks.json invalid JSON: ${err.message}`);
+    }
+  }
+
   // 2. File hygiene (LF, UTF-8 no BOM, trailing newline, no trailing whitespace, 2-space indent)
   const extraFiles = [
     ["bin/statusline.sh", false],
     ["package.json", true],
     ["plugin.json", true],
+    ["hooks.json", true],
     [".editorconfig", false],
     [".gitattributes", false],
     ["AGENTS.md", false],
@@ -227,6 +244,7 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
     ["CHANGELOG.md", false],
     ["rules/AGENTS.md", false],
     ["skills/agy-deck/SKILL.md", false],
+    ["skills/stats/SKILL.md", false],
     [".github/workflows/ci.yml", true],
   ];
 

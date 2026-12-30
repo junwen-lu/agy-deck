@@ -36,14 +36,14 @@ npm run doctor
 | **L2 — Domain & Render** | `quota.js`, `render.js` | L0 – L1 |
 | **L3 — Payload Engine** | `parse-core.js` | L0 – L2 |
 | **L4 — Adapters & Compat** | `live.js`, `parse.js`, `stats.js` | L0 – L3 |
-| **L5 — CLI Entrypoints** | `commands.js`, `index.js` | L0 – L4 (dynamic imports for lazy subcommands) |
+| **L5 — CLI Entrypoints** | `commands.js`, `hook.js`, `index.js` | L0 – L4 (dynamic imports for lazy subcommands) |
 
 - When adding a new module in `src/`, register its layer in `scripts/check.js` and document it in `AGENTS.md` and both READMEs.
 - Keep public exports backward compatible (`src/parse.js` re-exports `parse-core.js` + `demo.js`; `src/render.js` re-exports `format.js` formatters).
 
 ### 3. `stdin` Hot-Path & Fail-Open Contract
 - `agy` invokes `src/index.js` on every statusline refresh (up to ~3Hz, 5s hard kill).
-- **Hot-path isolation**: `src/index.js` MUST NEVER statically (directly or transitively) pull in `commands.js`, `setup.js`, `live.js`, `demo.js`, `parse.js`, `stats.js`, or `node:readline*`.
+- **Hot-path isolation**: `src/index.js` MUST NEVER statically (directly or transitively) pull in `commands.js`, `hook.js`, `setup.js`, `live.js`, `demo.js`, `parse.js`, `stats.js`, or `node:readline*`.
 - **Fail-open**: Missing fields, malformed JSON, absent transcript files, or unwritable cache directories must never crash the statusline — always emit clean fallback output.
 - **Idle I/O restraint**: Avoid unnecessary disk writes or subprocess spawns when state has not changed.
 

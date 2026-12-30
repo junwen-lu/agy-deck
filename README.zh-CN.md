@@ -256,18 +256,22 @@ agy-deck/
 ├── CHANGELOG.md               # 版本更新记录
 ├── CONTRIBUTING.md            # 贡献指南与代码规范
 ├── plugin.json                # Antigravity 插件清单
+├── hooks.json                 # PreInvocation 零 Token 原生 /stats 与 /agy-deck 命令钩子
 ├── package.json               # Node ESM 项目配置（零依赖）
 ├── assets/                    # Retina 效果预览、进度语义与主题对比截图
 ├── bin/
 │   └── statusline.sh          # POSIX sh 包装启动器（Unix 可选）
 ├── rules/
 │   └── AGENTS.md              # 附带的插件体验规则（/swarm 留言板跟随对话语言与精炼摘要）
-├── skills/agy-deck/           # 附带的插件 Skill
+├── skills/
+│   ├── agy-deck/              # /agy-deck 插件 Skill
+│   └── stats/                 # /stats 原生斜杠命令 Skill
 ├── scripts/
 │   └── check.js               # 零依赖语法、格式卫生与分层守门检查
 ├── src/
 │   ├── index.js               # 极薄 stdin 热路径入口（子命令按需动态加载）
-│   ├── commands.js            # 按需加载的子命令分发（init / set / styles / watch / doctor 等）
+│   ├── commands.js            # 按需加载的子命令分发（init / set / styles / watch / stats / doctor 等）
+│   ├── hook.js                # 极薄 PreInvocation 钩子入口（零 Token 秒出 /stats 面板）
 │   ├── setup.js               # 安全交互式安装与卸载向导（含自动备份与 --dry-run）
 │   ├── fs-utils.js            # 统一 expandHome、JSON 安全读取与原子写入
 │   ├── ansi.js                # Truecolor / 256 色自动降级与零分配 CJK 宽度计算

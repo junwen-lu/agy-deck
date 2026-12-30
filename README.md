@@ -259,18 +259,22 @@ agy-deck/
 ├── CHANGELOG.md               # Release history
 ├── CONTRIBUTING.md            # Coding standards & architecture guide
 ├── plugin.json                # Antigravity plugin manifest
+├── hooks.json                 # PreInvocation zero-token /stats & /agy-deck slash hook
 ├── package.json               # Zero-dependency Node ESM manifest
 ├── assets/                    # Retina preview, pacing & theme screenshots
 ├── bin/
 │   └── statusline.sh          # Optional POSIX sh wrapper for Unix
 ├── rules/
 │   └── AGENTS.md              # Bundled plugin rules (language-adaptive /swarm board UX)
-├── skills/agy-deck/           # Bundled Antigravity skill
+├── skills/
+│   ├── agy-deck/              # Bundled /agy-deck plugin skill
+│   └── stats/                 # Bundled /stats slash command skill
 ├── scripts/
 │   └── check.js               # Zero-dependency syntax, hygiene & layering verifier
 ├── src/
 │   ├── index.js               # Thin stdin hot-path entrypoint (lazy-loads subcommands)
-│   ├── commands.js            # Lazy-loaded CLI subcommands (init/set/styles/watch/doctor)
+│   ├── commands.js            # Lazy-loaded CLI subcommands (init/set/styles/watch/stats/doctor)
+│   ├── hook.js                # Ultra-thin PreInvocation hook for zero-token /stats in agy
 │   ├── setup.js               # Safe interactive init / uninstall wizard
 │   ├── fs-utils.js            # Shared expandHome, readJsonObject & atomic JSON writes
 │   ├── ansi.js                # Truecolor / 256-color downgrade & zero-alloc CJK width math

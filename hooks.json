@@ -1,0 +1,11 @@
+{
+  "agy-deck-slash": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./src/hook.js",
+        "timeout": 10
+      }
+    ]
+  }
+}

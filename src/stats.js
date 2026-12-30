@@ -1135,6 +1135,156 @@ export function renderStatsTable(report, { config = DEFAULT_CONFIG, theme = null
   return lines.join("\n");
 }
 
+function escapeMdCell(val) {
+  return String(val ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+function renderMdBar(ratio, width = 8) {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  const filled = clamped > 0 ? Math.max(1, Math.round(clamped * width)) : 0;
+  const empty = Math.max(0, width - filled);
+  return `\`${"■".repeat(filled)}${"□".repeat(empty)}\``;
+}
+
+/**
+ * Render usage stats as clean GitHub-Flavored Markdown for inline UI display
+ * (e.g., Antigravity PreInvocation hook `metadata.user_markdown`).
+ */
+export function renderStatsMarkdown(report, { config = DEFAULT_CONFIG, limit = 15 } = {}) {
+  const isEn = (config.lang || "zh") === "en";
+  const { meta, totals } = report;
+  const lines = [];
+
+  const filterTags = [];
+  if (meta.source && meta.source !== "cli") filterTags.push(`source=${meta.source}`);
+  if (meta.projectFilter) filterTags.push(`project=${meta.projectFilter}`);
+  if (meta.modelFilter) filterTags.push(`model=${meta.modelFilter}`);
+  const filterSuffix = filterTags.length > 0 ? ` \`[${filterTags.join(", ")}]\`` : "";
+
+  lines.push(
+    isEn
+      ? `### ✦ agy-deck Usage Stats (${formatRangeTitle(meta, true)})${filterSuffix}`
+      : `### ✦ agy-deck 用量与账单统计（${formatRangeTitle(meta, false)}）${filterSuffix}`
+  );
+  lines.push("");
+
+  if (totals.calls === 0) {
+    lines.push(
+      isEn
+        ? "_No usage records found for this filter/time range._"
+        : "_当前筛选条件下未找到用量记录。_"
+    );
+    return lines.join("\n");
+  }
+
+  lines.push(
+    isEn
+      ? `**Est. Cost** \`${formatUsd(totals.costUsd)}\` · **Cache Saved** \`${formatUsd(totals.cacheSavedUsd)}\` · **Cache Hit** \`${formatPctCell(totals.cacheHitPct)}\` · \`${totals.sessions} sessions · ${totals.turns} turns · ${totals.calls} calls\``
+      : `**等值费用** \`${formatUsd(totals.costUsd)}\` · **缓存省下** \`${formatUsd(totals.cacheSavedUsd)}\` · **缓存命中** \`${formatPctCell(totals.cacheHitPct)}\` · \`${totals.sessions} 会话 · ${totals.turns} 轮 · ${totals.calls} 次调用\``
+  );
+  lines.push(
+    isEn
+      ? `**Tokens**: \`↑In ${formatStatsTokens(totals.inputTokens)}\` · \`⚡Cache ${formatStatsTokens(totals.cacheReadTokens)}\` · \`↓Out ${formatStatsTokens(totals.outputTokens)}\` · \`Total ${formatStatsTokens(totals.totalTokens)}\``
+      : `**Token**：\`↑输入 ${formatStatsTokens(totals.inputTokens)}\` · \`⚡缓存读 ${formatStatsTokens(totals.cacheReadTokens)}\` · \`↓输出 ${formatStatsTokens(totals.outputTokens)}\` · \`总计 ${formatStatsTokens(totals.totalTokens)}\``
+  );
+  lines.push("");
+
+  const view = meta.view || "daily";
+  let rows = report.daily;
+  let firstHeader = isEn ? "Date" : "日期";
+  if (view === "weekly") {
+    rows = report.weekly;
+    firstHeader = isEn ? "Week" : "周期";
+  } else if (view === "monthly") {
+    rows = report.monthly;
+    firstHeader = isEn ? "Month" : "月份";
+  } else if (view === "models") {
+    rows = report.models;
+    firstHeader = isEn ? "Model" : "模型";
+  } else if (view === "projects") {
+    rows = report.projects;
+    firstHeader = isEn ? "Project" : "项目";
+  } else if (view === "sessions") {
+    rows = report.sessions.slice(0, Math.max(1, limit));
+    firstHeader = isEn ? "Session" : "会话 (项目)";
+  }
+
+  const maxCost = rows.reduce((m, r) => Math.max(m, r.costUsd), 0);
+
+  if (view === "models") {
+    lines.push(
+      isEn
+        ? `| ${firstHeader} | Calls | Input | Cache | Output | Hit | Cost | Share |`
+        : `| ${firstHeader} | 调用 | 输入 | 缓存读 | 输出 | 命中率 | 费用 | 占比 |`
+    );
+    lines.push("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
+    for (const r of rows) {
+      const ratio = maxCost > 0 ? r.costUsd / maxCost : 0;
+      lines.push(
+        `| ${escapeMdCell(r.label)} | ${r.calls} | ${formatStatsTokens(r.inputTokens)} | ${formatStatsTokens(r.cacheReadTokens)} | ${formatStatsTokens(r.outputTokens)} | ${formatPctCell(r.cacheHitPct)} | ${formatUsd(r.costUsd)} | ${renderMdBar(ratio)} |`
+      );
+    }
+    lines.push(
+      `| **${isEn ? "Total" : "合计"}** | **${totals.calls}** | **${formatStatsTokens(totals.inputTokens)}** | **${formatStatsTokens(totals.cacheReadTokens)}** | **${formatStatsTokens(totals.outputTokens)}** | **${formatPctCell(totals.cacheHitPct)}** | **${formatUsd(totals.costUsd)}** | |`
+    );
+  } else if (view === "sessions") {
+    lines.push(
+      isEn
+        ? `| ${firstHeader} | Date | Turns | Tokens | Hit | Cost | Share |`
+        : `| ${firstHeader} | 日期 | 轮次 | 总Token | 命中率 | 费用 | 占比 |`
+    );
+    lines.push("| :--- | :--- | ---: | ---: | ---: | ---: | :--- |");
+    for (const r of rows) {
+      const ratio = maxCost > 0 ? r.costUsd / maxCost : 0;
+      lines.push(
+        `| ${escapeMdCell(`${r.label} ${r.project}`)} | ${r.lastDay || "-"} | ${r.turns} | ${formatStatsTokens(r.totalTokens)} | ${formatPctCell(r.cacheHitPct)} | ${formatUsd(r.costUsd)} | ${renderMdBar(ratio)} |`
+      );
+    }
+  } else {
+    lines.push(
+      isEn
+        ? `| ${firstHeader} | Sess | Turns | Input | Cache | Output | Hit | Cost | Dist |`
+        : `| ${firstHeader} | 会话 | 轮次 | 输入 | 缓存读 | 输出 | 命中率 | 费用 | 分布 |`
+    );
+    lines.push("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |");
+    for (const r of rows) {
+      const ratio = maxCost > 0 ? r.costUsd / maxCost : 0;
+      lines.push(
+        `| ${escapeMdCell(r.label)} | ${r.sessions} | ${r.turns} | ${formatStatsTokens(r.inputTokens)} | ${formatStatsTokens(r.cacheReadTokens)} | ${formatStatsTokens(r.outputTokens)} | ${formatPctCell(r.cacheHitPct)} | ${formatUsd(r.costUsd)} | ${renderMdBar(ratio)} |`
+      );
+    }
+    lines.push(
+      `| **${isEn ? "Total" : "合计"}** | **${totals.sessions}** | **${totals.turns}** | **${formatStatsTokens(totals.inputTokens)}** | **${formatStatsTokens(totals.cacheReadTokens)}** | **${formatStatsTokens(totals.outputTokens)}** | **${formatPctCell(totals.cacheHitPct)}** | **${formatUsd(totals.costUsd)}** | |`
+    );
+  }
+
+  if (view === "daily" || view === "today" || view === "weekly" || view === "monthly") {
+    lines.push("");
+    if (report.models.length > 0) {
+      const topModels = report.models
+        .slice(0, 3)
+        .map((m) => {
+          const share = totals.costUsd > 0 ? Math.round((m.costUsd / totals.costUsd) * 100) : 0;
+          return `${escapeMdCell(m.label)} ${share}% (${formatUsd(m.costUsd)})`;
+        })
+        .join(" · ");
+      lines.push(isEn ? `**Top Models**: ${topModels}` : `**主力模型**：${topModels}`);
+    }
+    if (report.projects.length > 0) {
+      const topProjects = report.projects
+        .slice(0, 3)
+        .map((p) => {
+          const share = totals.costUsd > 0 ? Math.round((p.costUsd / totals.costUsd) * 100) : 0;
+          return `${escapeMdCell(p.label)} ${share}% (${formatUsd(p.costUsd)})`;
+        })
+        .join(" · ");
+      lines.push(isEn ? `**Top Projects**: ${topProjects}` : `**主力项目**：${topProjects}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
 function escapeCsvCell(val) {
   const s = val === null || val === undefined ? "" : String(val);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
