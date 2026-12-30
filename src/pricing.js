@@ -85,9 +85,12 @@ export function resolveModelPricing(modelName, customPricing = null) {
   return baseDefault;
 }
 
-export function computeUsageCost(byModel, { customPricing = null, fallbackModel = null } = {}) {
-  if (!byModel || typeof byModel !== "object") return null;
+export function computeUsageCostDetails(byModel, { customPricing = null, fallbackModel = null } = {}) {
+  if (!byModel || typeof byModel !== "object") {
+    return { totalUsd: null, uncachedUsd: null, cacheSavedUsd: null };
+  }
   let totalUsd = 0;
+  let uncachedUsd = 0;
   let hasAnyTokens = false;
 
   for (const [modelKey, counts] of Object.entries(byModel)) {
@@ -107,9 +110,25 @@ export function computeUsageCost(byModel, { customPricing = null, fallbackModel 
         cacheCreate * rates.cacheWrite +
         output * rates.output) /
       1_000_000;
+    uncachedUsd +=
+      ((input + cacheRead) * rates.input +
+        cacheCreate * rates.cacheWrite +
+        output * rates.output) /
+      1_000_000;
   }
 
-  return hasAnyTokens ? totalUsd : null;
+  if (!hasAnyTokens) {
+    return { totalUsd: null, uncachedUsd: null, cacheSavedUsd: null };
+  }
+  return {
+    totalUsd,
+    uncachedUsd,
+    cacheSavedUsd: Math.max(0, uncachedUsd - totalUsd),
+  };
+}
+
+export function computeUsageCost(byModel, options = {}) {
+  return computeUsageCostDetails(byModel, options).totalUsd;
 }
 
 export function formatUsd(usd, { approx = true } = {}) {

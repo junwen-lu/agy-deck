@@ -134,6 +134,17 @@ node src/index.js render --demo --yolo
 node src/index.js render --demo --compact
 node src/index.js render --demo --workspace
 
+# Local usage, cache-savings & cost analytics (ccusage-style for agy)
+npm run stats                          # Last 7 days daily breakdown + top models/projects
+npm run stats:today                    # Today's usage summary
+node src/index.js stats weekly         # Weekly rollup (~12 weeks)
+node src/index.js stats monthly        # Monthly rollup (all time)
+node src/index.js stats models --days=30
+node src/index.js stats projects --all
+node src/index.js stats sessions --limit=15
+node src/index.js stats --source=all --json   # Combine CLI + App + IDE transcripts as JSON
+node src/index.js stats daily --days=30 --csv # Export CSV for spreadsheets
+
 # Live cache TTL & periodic watch panel (works in any terminal)
 node src/index.js watch --interval=30 --en
 node src/index.js watch --interval=30 --cache-only --en
@@ -274,8 +285,9 @@ agy-deck/
 │   ├── demo.js                # Demo sample payloads (excluded from stdin hot path)
 │   ├── parse.js               # Compatibility barrel re-exporting parse-core + demo
 │   ├── render.js              # 4-line layout, meters & narrow-width degradation
-│   └── live.js                # Read-only session resolver for cache-ttl / watch
-└── tests/                     # node:test suite (statusline, perf-engine, config-schema, cli-hotpath)
+│   ├── live.js                # Read-only session resolver for cache-ttl / watch
+│   └── stats.js               # Cached local usage, cache-savings & cost analytics engine
+└── tests/                     # node:test suite (statusline, perf-engine, config-schema, cli-hotpath, stats)
 ```
 
 ## Changelog & License

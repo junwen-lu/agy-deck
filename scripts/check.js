@@ -31,6 +31,7 @@ export const MODULE_LAYERS = Object.freeze({
   "parse-core.js": 3,
   "live.js": 4,
   "parse.js": 4,
+  "stats.js": 4,
   "commands.js": 5,
   "index.js": 5,
 });
@@ -41,6 +42,7 @@ const COLD_HOTPATH_MODULES = new Set([
   "live.js",
   "demo.js",
   "parse.js",
+  "stats.js",
 ]);
 
 const REQUIRED_PACK_FILES = [

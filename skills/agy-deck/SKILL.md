@@ -13,6 +13,7 @@ Zero-dependency cross-platform cockpit & enhancement suite for Google Antigravit
 - Preview default demo: `node src/index.js render --demo` (`--demo=fresh`, `--demo=chill`, `--demo=crit`, `--width=140`, `--bar-style=gauge`, `--ascii`, `--color-level=256`, `--en`)
 - Live cache TTL status: `node src/index.js cache-ttl [--cwd=.] [--json]`
 - Auto-refreshing watch panel (30s default): `node src/index.js watch [--interval=30] [--cwd=.] [--cache-only] [--once]`
+- Local usage & cost analytics: `node src/index.js stats [daily|today|weekly|monthly|models|projects|sessions] [--days=7|--all] [--source=cli|all] [--project=<q>] [--json|--csv]`
 - Preview all built-in themes / bar styles: `node src/index.js themes` / `node src/index.js styles`
 - Persist settings into config.json: `node src/index.js set <key> <value>` / `node src/index.js unset <key>` / `node src/index.js set --reset`
 - Dump effective JSON config: `node src/index.js config`

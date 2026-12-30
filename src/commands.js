@@ -30,6 +30,18 @@ function parseCommandFlags(args) {
     padding: null,
     cwd: null,
     intervalSec: 30,
+    csv: false,
+    all: false,
+    today: false,
+    noCache: false,
+    days: null,
+    since: null,
+    until: null,
+    source: "cli",
+    brainDir: null,
+    projectFilter: null,
+    modelFilter: null,
+    limit: 15,
   };
 
   for (let i = 0; i < args.length; i++) {
@@ -60,6 +72,52 @@ function parseCommandFlags(args) {
       overrides.fields = { ...(overrides.fields || {}), model: false };
     } else if (arg === "--model") {
       overrides.fields = { ...(overrides.fields || {}), model: true };
+    } else if (arg.startsWith("--model=")) {
+      flags.modelFilter = arg.slice("--model=".length);
+    } else if (arg.startsWith("--model-filter=")) {
+      flags.modelFilter = arg.slice("--model-filter=".length);
+    } else if (arg === "--model-filter" && args[i + 1]) {
+      flags.modelFilter = args[++i];
+    } else if (arg === "--csv") {
+      flags.csv = true;
+    } else if (arg === "--all") {
+      flags.all = true;
+    } else if (arg === "--today") {
+      flags.today = true;
+    } else if (arg === "--no-cache") {
+      flags.noCache = true;
+    } else if (arg.startsWith("--days=")) {
+      const d = Number.parseInt(arg.slice("--days=".length), 10);
+      if (Number.isFinite(d) && d > 0) flags.days = d;
+    } else if (arg === "--days" && args[i + 1]) {
+      const d = Number.parseInt(args[++i], 10);
+      if (Number.isFinite(d) && d > 0) flags.days = d;
+    } else if (arg.startsWith("--since=")) {
+      flags.since = arg.slice("--since=".length);
+    } else if (arg === "--since" && args[i + 1]) {
+      flags.since = args[++i];
+    } else if (arg.startsWith("--until=")) {
+      flags.until = arg.slice("--until=".length);
+    } else if (arg === "--until" && args[i + 1]) {
+      flags.until = args[++i];
+    } else if (arg.startsWith("--source=")) {
+      flags.source = arg.slice("--source=".length);
+    } else if (arg === "--source" && args[i + 1]) {
+      flags.source = args[++i];
+    } else if (arg.startsWith("--brain-dir=")) {
+      flags.brainDir = arg.slice("--brain-dir=".length);
+    } else if (arg === "--brain-dir" && args[i + 1]) {
+      flags.brainDir = args[++i];
+    } else if (arg.startsWith("--project=")) {
+      flags.projectFilter = arg.slice("--project=".length);
+    } else if (arg === "--project" && args[i + 1]) {
+      flags.projectFilter = args[++i];
+    } else if (arg.startsWith("--limit=")) {
+      const lim = Number.parseInt(arg.slice("--limit=".length), 10);
+      if (Number.isFinite(lim) && lim > 0) flags.limit = lim;
+    } else if (arg === "--limit" && args[i + 1]) {
+      const lim = Number.parseInt(args[++i], 10);
+      if (Number.isFinite(lim) && lim > 0) flags.limit = lim;
     } else if (arg === "--yolo") {
       flags.yolo = true;
     } else if (arg === "--json") {
@@ -144,6 +202,7 @@ export function printHelp() {
   console.log("  render --demo[=variant] Preview demo (default | fresh | chill | crit | claude)");
   console.log("  cache-ttl               Print live prompt-cache expiry status (--cwd, --json)");
   console.log("  watch                   Auto-refreshing live status panel (--interval=30, --cwd, --cache-only, --once)");
+  console.log("  stats [view]            Local token, cache-savings & cost analytics (daily | today | weekly | monthly | models | projects | sessions)");
   console.log("  themes                  Preview all built-in themes");
   console.log("  styles                  Preview pacing states and all 8 built-in bar styles");
   console.log("  set <key> <value>       Persist a setting into config.json (--dry-run, --reset)");
@@ -165,7 +224,11 @@ export function printHelp() {
   console.log("  --cwd=<dir>             Match a specific workspace session (for cache-ttl / watch)");
   console.log("  --interval=<sec>        Refresh interval in seconds for watch (default 30)");
   console.log("  --cache-only / --once   Show only cache-ttl line or render one frame in watch");
-  console.log("  --json                  Output JSON (for cache-ttl)");
+  console.log("  --json                  Output JSON (for cache-ttl / stats)");
+  console.log("  --csv                   Output CSV (for stats)");
+  console.log("  --days=<n> / --all      Date window for stats (--since=YYYY-MM-DD, --until=YYYY-MM-DD, --today)");
+  console.log("  --source=<src>          Transcript source for stats (cli | app | ide | all)");
+  console.log("  --project=<q>           Filter stats by workspace/project name (--model=<q>, --limit=<n>, --no-cache)");
   console.log("  --workspace             Include directory, git branch, and agent status");
   console.log("  --en / --zh             Switch labels between English and Chinese");
   console.log("  --ascii                 Use pure ASCII symbols (fallback for limited fonts)");
@@ -558,6 +621,59 @@ export async function runCommand(args) {
       once: flags.once,
       intervalSec: flags.intervalSec,
     });
+    return;
+  }
+
+  if (cmd === "stats") {
+    const {
+      VALID_STATS_VIEWS,
+      collectUsageStats,
+      formatStatsCsv,
+      renderStatsTable,
+    } = await import("./stats.js");
+    const viewAliases = {
+      day: "daily",
+      days: "daily",
+      week: "weekly",
+      weeks: "weekly",
+      month: "monthly",
+      months: "monthly",
+      model: "models",
+      project: "projects",
+      session: "sessions",
+    };
+    const rawSub = args[1] && !args[1].startsWith("-") ? args[1].trim().toLowerCase() : null;
+    const mappedSub = rawSub ? viewAliases[rawSub] || rawSub : null;
+    if (mappedSub && !VALID_STATS_VIEWS.includes(mappedSub)) {
+      process.stderr.write(
+        `agy-deck stats: unknown view "${rawSub}". Valid views: ${VALID_STATS_VIEWS.join(", ")}.\n`
+      );
+      process.exitCode = 1;
+      return;
+    }
+    const view = flags.today ? "today" : mappedSub || "daily";
+    const report = collectUsageStats({
+      view,
+      days: flags.days,
+      since: flags.since,
+      until: flags.until,
+      all: flags.all,
+      source: flags.source,
+      brainDir: flags.brainDir,
+      projectFilter: flags.projectFilter,
+      modelFilter: flags.modelFilter,
+      useCache: !flags.noCache,
+      config,
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    if (flags.csv) {
+      process.stdout.write(formatStatsCsv(report, { limit: flags.limit }));
+      return;
+    }
+    console.log(renderStatsTable(report, { config, theme, limit: flags.limit }));
     return;
   }
 

@@ -8,6 +8,7 @@ All notable changes to `agy-deck` (formerly `agy-solbar`) are documented in this
 - **Rebranded to `agy-deck`**: Renamed package, plugin manifest, CLI primary bin (`agy-deck`, keeping `agy-solbar` as a compatibility alias), skill (`skills/agy-deck/SKILL.md`), config/cache defaults (`~/.config/agy-deck/config.json`, `~/.cache/agy-deck/state.json`), and `AGY_DECK_*` env vars while preserving automatic read fallback for legacy `~/.config/agy-solbar/config.json`, `~/.cache/agy-solbar/state.json`, and `AGY_SOLBAR_*` variables.
 
 ### Added
+- **Local usage & cost analytics (`agy-deck stats`)**: Scans local Antigravity `transcript.jsonl` logs and `history.jsonl` workspace mappings with `mtime` window pruning and persistent incremental caching (`stats-cache.json`) to render CJK-aligned terminal tables & spark bars for `daily`, `today`, `weekly`, `monthly`, `models`, `projects`, and `sessions` views—highlighting estimated API cost, prompt-cache savings, cache hit rate, and token totals—plus `--source=cli|app|ide|all`, `--project`, `--model`, `--json`, and `--csv` exports.
 - **Bundled plugin experience rules (`rules/AGENTS.md`)**: When enabled as an Antigravity plugin, automatically keeps `/swarm` titles, briefs, board posts, and Overview plans aligned with the user's conversation language and leads posts with concise outcomes so the single-line Swarm banner stays scannable.
 
 ## [v0.3.0] - 2026-12-30

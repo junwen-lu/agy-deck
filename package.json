@@ -43,6 +43,8 @@
     "demo:crit": "node src/index.js render --demo=crit",
     "cache-ttl": "node src/index.js cache-ttl",
     "watch": "node src/index.js watch",
+    "stats": "node src/index.js stats",
+    "stats:today": "node src/index.js stats today",
     "themes": "node src/index.js themes",
     "styles": "node src/index.js styles",
     "doctor": "node src/index.js doctor",

@@ -34,8 +34,9 @@ Bespoke Antigravity CLI (`agy`) cockpit & enhancement suite designed for complet
 - `src/parse.js` — backward-compatible barrel re-exporting `parse-core.js` + `demo.js`
 - `src/render.js` — 4-line visual layout (dynamic mode + tokens + TPS row, context, quota, session), 8-cell seamless 3-tone solid bar / configurable & ASCII meters, width-aware degradation
 - `src/live.js` — universal read-only live session resolver for `cache-ttl` and `watch` subcommands
+- `src/stats.js` — local cached usage, cache-savings, and cost analytics engine (`stats` subcommand; daily/today/weekly/monthly/models/projects/sessions + JSON/CSV)
 - `src/setup.js` — interactive `init` / `uninstall` wizard for `agy` `settings.json` (with confirmation, backup, and `--dry-run`)
-- `src/commands.js` — lazy-loaded subcommand handlers (`init`, `uninstall`, `set`, `unset`, `styles`, `render --demo`, `cache-ttl`, `watch`, `themes`, `config`, `doctor`)
+- `src/commands.js` — lazy-loaded subcommand handlers (`init`, `uninstall`, `set`, `unset`, `styles`, `render --demo`, `cache-ttl`, `watch`, `stats`, `themes`, `config`, `doctor`)
 - `src/index.js` — lightweight hot-path CLI entrypoint (loads only 5 hot-path modules on `stdin`, dynamically imports `commands.js` for subcommands)
 - `tests/` — `node:test` verification suite (`statusline.test.js`, `perf-engine.test.js`, `config-schema.test.js`, `cli-hotpath.test.js`)
 
@@ -44,7 +45,7 @@ Bespoke Antigravity CLI (`agy`) cockpit & enhancement suite designed for complet
 - **Verify before finishing**: Run `npm run verify` (`npm run check && npm test`) and keep every behavioral edit backed by tests in `tests/`.
 - **Zero dependencies & ESM**: Never add runtime dependencies; use explicit `node:` prefixes for Node built-ins and explicit `.js` extensions for relative imports.
 - **Formatting**: UTF-8 (no BOM), LF line endings, 2-space indent, double quotes, semicolons, single trailing newline, zero trailing whitespace.
-- **Strict downward layering (`src/`)**: Respect L0 (`ansi`, `format`, `fs-utils`, `pricing`, `theme`, `demo`) -> L1 (`config`, `state`, `transcript`, `setup`) -> L2 (`quota`, `render`) -> L3 (`parse-core`) -> L4 (`live`, `parse`) -> L5 (`commands`, `index`). Any new `src/*.js` module must be registered in `scripts/check.js` (`MODULE_LAYERS`).
-- **Hot-path isolation**: `src/index.js` must never statically (directly or transitively) import `commands.js`, `setup.js`, `live.js`, `demo.js`, `parse.js`, or `node:readline*`; `src/commands.js` must keep `setup.js` dynamically imported.
+- **Strict downward layering (`src/`)**: Respect L0 (`ansi`, `format`, `fs-utils`, `pricing`, `theme`, `demo`) -> L1 (`config`, `state`, `transcript`, `setup`) -> L2 (`quota`, `render`) -> L3 (`parse-core`) -> L4 (`live`, `parse`, `stats`) -> L5 (`commands`, `index`). Any new `src/*.js` module must be registered in `scripts/check.js` (`MODULE_LAYERS`).
+- **Hot-path isolation**: `src/index.js` must never statically (directly or transitively) import `commands.js`, `setup.js`, `live.js`, `demo.js`, `parse.js`, `stats.js`, or `node:readline*`; `src/commands.js` must keep `setup.js` dynamically imported.
 - **Config & safety**: Define config options declaratively in `CONFIG_SCHEMA` (`src/config.js`), use `Object.hasOwn()` for dynamic key checks (never `in` or `hasOwnProperty`), use `writeJsonAtomic` (`src/fs-utils.js`) for persistence, and keep `package.json` & `plugin.json` versions synchronized.
 - **Commits & user config**: Follow Conventional Commits (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `test:`, `chore:`). Do not modify `~/.gemini/antigravity-cli/settings.json` without explicit user confirmation.

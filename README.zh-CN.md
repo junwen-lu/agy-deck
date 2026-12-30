@@ -135,6 +135,17 @@ node src/index.js render --demo --yolo
 node src/index.js render --demo --compact
 node src/index.js render --demo --workspace
 
+# 本地用量、缓存省钱与账单统计（agy 版 ccusage）
+npm run stats                          # 最近 7 天每日明细 + 主力模型/项目摘要
+npm run stats:today                    # 今日用量汇总
+node src/index.js stats weekly         # 按周统计（近 12 周）
+node src/index.js stats monthly        # 按月统计（全部历史）
+node src/index.js stats models --days=30
+node src/index.js stats projects --all
+node src/index.js stats sessions --limit=15
+node src/index.js stats --source=all --json   # 合并 CLI + App + IDE 导出 JSON
+node src/index.js stats daily --days=30 --csv # 导出 CSV 表格
+
 # 实时缓存过期监控与跨终端定时刷新
 node src/index.js watch --interval=30          # 任意终端分屏每 30 秒自动刷新完整状态栏
 node src/index.js watch --interval=30 --cache-only
@@ -271,8 +282,9 @@ agy-deck/
 │   ├── demo.js                # 示例数据生成（不进入 stdin 热路径）
 │   ├── parse.js               # 兼容层入口（转发 parse-core 与 demo）
 │   ├── render.js              # 动态模式行 + 3 行指标排版、8 格无缝三色方条/多风格/ASCII 进度条与窄屏降级
-│   └── live.js                # 跨终端实时会话查询与定时刷新（cache-ttl / watch）
-└── tests/                     # node:test 测试套件（statusline / perf-engine / config-schema / cli-hotpath）
+│   ├── live.js                # 跨终端实时会话查询与定时刷新（cache-ttl / watch）
+│   └── stats.js               # 本地增量缓存用量、缓存省钱与账单分析引擎（stats）
+└── tests/                     # node:test 测试套件（statusline / perf-engine / config-schema / cli-hotpath / stats）
 ```
 
 ## 更新日志与开源协议
