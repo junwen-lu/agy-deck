@@ -134,6 +134,16 @@ export function detectColorLevel(env = process.env) {
   return "truecolor";
 }
 
+/**
+ * Resolve effective color level from merged config, resolved theme, and env.
+ */
+export function resolveColorLevel(config = {}, theme = null, env = process.env) {
+  if (config?.noColor || theme?.name === "mono") return "none";
+  const explicit = normalizeColorLevel(config?.colorLevel);
+  if (explicit && explicit !== "auto") return explicit;
+  return detectColorLevel(env);
+}
+
 function colorCode(hex, isBg, colorLevel) {
   const [r, g, b] = parseHex(hex);
   const prefix = isBg ? "48" : "38";
@@ -217,10 +227,40 @@ function isWideCodePoint(cp) {
 }
 
 export function visibleWidth(str) {
-  const plain = stripAnsi(str);
+  const s = String(str);
+  const len = s.length;
   let width = 0;
-  for (const ch of plain) {
-    const cp = ch.codePointAt(0);
+
+  for (let i = 0; i < len; ) {
+    const code = s.charCodeAt(i);
+
+    // Skip ANSI CSI escape sequences (\x1b[...m) inline without intermediate string allocation
+    if (code === 0x1b && i + 1 < len && s.charCodeAt(i + 1) === 0x5b) {
+      let j = i + 2;
+      while (j < len) {
+        const c = s.charCodeAt(j);
+        if ((c >= 0x30 && c <= 0x39) || c === 0x3b) {
+          j += 1;
+          continue;
+        }
+        if (c === 0x6d) {
+          i = j + 1;
+          break;
+        }
+        break;
+      }
+      if (j < len && s.charCodeAt(j) === 0x6d) continue;
+    }
+
+    // Fast path for printable ASCII
+    if (code >= 0x20 && code <= 0x7e) {
+      width += 1;
+      i += 1;
+      continue;
+    }
+
+    const cp = s.codePointAt(i);
+    i += cp > 0xffff ? 2 : 1;
     if (isZeroWidthCodePoint(cp)) continue;
     width += isWideCodePoint(cp) ? 2 : 1;
   }
