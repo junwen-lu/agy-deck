@@ -2,7 +2,7 @@
 
 All notable changes to `agy-solbar` are documented in this file.
 
-## [Unreleased]
+## [v0.3.0] - 2026-12-30
 
 ### Performance
 - **Byte-offset incremental `transcript.jsonl` parsing**: Tracks `byteOffset` + `ino` and reads only newly appended complete UTF-8 lines instead of re-reading and re-parsing the entire transcript on every turn (~75x faster on real 1.5MB–15MB transcripts), with automatic fallback on file truncation, inode rotation, or schema upgrade (`schemaVersion = 5`).

@@ -1,6 +1,6 @@
 {
   "name": "agy-solbar",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-dependency cross-platform statusline plugin for Google Antigravity CLI (agy)",
   "author": "junwen-lu <https://github.com/junwen-lu>",
   "homepage": "https://github.com/junwen-lu/agy-solbar#readme",
