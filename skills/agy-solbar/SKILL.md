@@ -10,7 +10,7 @@ Zero-dependency cross-platform 4-line statusline plugin for Google Antigravity C
 ## Commands
 
 - Interactive setup / uninstall: `node src/index.js init [--dry-run] [--stack] [--global]` / `node src/index.js uninstall [--dry-run]`
-- Preview default demo: `node src/index.js render --demo` (`--demo=fresh`, `--demo=chill`, `--demo=crit`, `--width=160`, `--bar-style=gauge`, `--ascii`, `--color-level=256`, `--en`)
+- Preview default demo: `node src/index.js render --demo` (`--demo=fresh`, `--demo=chill`, `--demo=crit`, `--width=140`, `--bar-style=gauge`, `--ascii`, `--color-level=256`, `--en`)
 - Live cache TTL status: `node src/index.js cache-ttl [--cwd=.] [--json]`
 - Auto-refreshing watch panel (30s default): `node src/index.js watch [--interval=30] [--cwd=.] [--cache-only] [--once]`
 - Preview all built-in themes: `node src/index.js themes`

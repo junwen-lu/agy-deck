@@ -3,6 +3,7 @@
 English | [简体中文](./README.zh-CN.md)
 
 [![CI](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml/badge.svg)](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/junwen-lu/agy-solbar)](https://github.com/junwen-lu/agy-solbar/releases)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
@@ -25,6 +26,20 @@ Session 1h 22m · 22 turns · Cache 99% (exp 15:05) · Last turn 1m 20s · ~$1.4
 </details>
 
 Chinese labels (`lang: "zh"`, default) and English labels (`lang: "en"` / `--en`) are both built in. See [简体中文 README](./README.zh-CN.md) for the Chinese preview.
+
+## Pacing Meter & Bar Styles
+
+The default `gauge` meter uses 8 seamless foreground `■` cells (12.5% per cell) strictly centered at font height—never overflowing vertically across terminals with custom line spacing—and communicates quota pacing at a glance:
+
+![agy-solbar pacing states and bar styles](./assets/pacing-bars.png)
+
+| Color | Meaning |
+| :--- | :--- |
+| Vivid green | Actual quota spent (normal level) |
+| Dark emerald | Elapsed cycle headroom (under pace) |
+| Neutral gray | Remaining cycle time |
+| Vivid red | Consumption ahead of linear cycle pace |
+| Warm amber | High-usage warning (`>= 75%`) |
 
 ## Built-in Themes
 
@@ -99,8 +114,9 @@ npm run doctor                         # Inspect runtime, color level, config, s
 npm test                               # Run node:test suite
 
 # Preview flags
-node src/index.js render --demo --en --width=150
+node src/index.js render --demo --en --width=140
 node src/index.js render --demo --theme=tokyo-night
+node src/index.js render --demo --bar-style=shade --en
 node src/index.js render --demo --bar-style=parallelogram --en
 node src/index.js render --demo --ascii --en
 node src/index.js render --demo --color-level=256
@@ -134,6 +150,8 @@ Generate a starter config with `node src/index.js config > ~/.config/agy-solbar/
 {
   "theme": "solarized-dark",
   "lang": "en",
+  "barStyle": "gauge",
+  "barWidth": 8,
   "ascii": false,
   "colorLevel": "auto",
   "quotaMode": "dynamic",
@@ -178,8 +196,10 @@ Generate a starter config with `node src/index.js config > ~/.config/agy-solbar/
 ```text
 agy-solbar/
 ├── LICENSE                    # MIT license
+├── CHANGELOG.md               # Release history
 ├── plugin.json                # Antigravity plugin manifest
 ├── package.json               # Zero-dependency Node ESM manifest
+├── assets/                    # Retina preview, pacing & theme screenshots
 ├── bin/
 │   └── statusline.sh          # Optional POSIX sh wrapper for Unix
 ├── skills/agy-solbar/         # Bundled Antigravity skill
@@ -200,6 +220,6 @@ agy-solbar/
     └── statusline.test.js     # node:test verification suite
 ```
 
-## License
+## Changelog & License
 
-[MIT](./LICENSE)
+See [CHANGELOG.md](./CHANGELOG.md) for release notes. Licensed under [MIT](./LICENSE).

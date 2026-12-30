@@ -3,6 +3,7 @@
 [English](./README.md) | 简体中文
 
 [![CI](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml/badge.svg)](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/junwen-lu/agy-solbar)](https://github.com/junwen-lu/agy-solbar/releases)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
@@ -23,6 +24,20 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
 ```
 
 </details>
+
+## 三色时间进度条与内置风格
+
+默认 `gauge` 风格采用 8 格（每格 12.5%）无括号纯前景实心 `■`，严格居中于字高、在任意行距终端零上下超出，一眼就能看清额度消耗相对周期匀速的快慢：
+
+![agy-solbar 三色进度语义与内置风格](./assets/pacing-bars.png)
+
+| 颜色 | 含义 |
+| :--- | :--- |
+| 亮绿 | 实际已消耗额度（正常水位） |
+| 暗绿 | 周期已过但尚未用掉的富余量 |
+| 中性深灰 | 周期未来剩余时间 |
+| 亮红 | 超出周期匀速进度的超前消耗部分 |
+| 琥珀黄 | 高水位告警（`>= 75%`） |
 
 ## 内置主题
 
@@ -98,8 +113,9 @@ npm run doctor                         # 检查运行环境、颜色级别、配
 npm test                               # 运行单元测试
 
 # CLI 预览参数
-node src/index.js render --demo --width=150
+node src/index.js render --demo --width=140
 node src/index.js render --demo --theme=tokyo-night
+node src/index.js render --demo --bar-style=shade
 node src/index.js render --demo --bar-style=parallelogram
 node src/index.js render --demo --en
 node src/index.js render --demo --ascii
@@ -135,6 +151,8 @@ node src/index.js config                       # 导出当前生效的完整 JSO
 {
   "theme": "solarized-dark",
   "lang": "zh",
+  "barStyle": "gauge",
+  "barWidth": 8,
   "ascii": false,
   "colorLevel": "auto",
   "quotaMode": "dynamic",
@@ -176,8 +194,10 @@ node src/index.js config                       # 导出当前生效的完整 JSO
 ```text
 agy-solbar/
 ├── LICENSE                    # MIT 开源协议
+├── CHANGELOG.md               # 版本更新记录
 ├── plugin.json                # Antigravity 插件清单
 ├── package.json               # Node ESM 项目配置（零依赖）
+├── assets/                    # Retina 效果预览、进度语义与主题对比截图
 ├── bin/
 │   └── statusline.sh          # POSIX sh 包装启动器（Unix 可选）
 ├── skills/agy-solbar/         # 附带的插件 Skill
@@ -198,6 +218,6 @@ agy-solbar/
     └── statusline.test.js     # node:test 单元测试
 ```
 
-## License
+## 更新日志与开源协议
 
-[MIT](./LICENSE)
+完整版本变更见 [CHANGELOG.md](./CHANGELOG.md)，本项目采用 [MIT](./LICENSE) 协议开源。

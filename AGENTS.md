@@ -11,6 +11,8 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 ## Project Layout
 
 - `LICENSE` — MIT license
+- `CHANGELOG.md` — release notes
+- `assets/` — Retina preview, pacing semantics, and theme comparison screenshots
 - `plugin.json` — Antigravity plugin manifest
 - `skills/agy-solbar/SKILL.md` — bundled plugin skill
 - `bin/statusline.sh` — optional POSIX `sh` launcher for Unix environments
