@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { detectColorLevel, rgbToAnsi256, stripAnsi, visibleWidth } from "../src/ansi.js";
-import { expandHome, loadConfig } from "../src/config.js";
+import { applyConfigSetting, expandHome, loadConfig, writeConfigSetting } from "../src/config.js";
 import { renderLiveWatchFrame, resolveCacheTtlStatus } from "../src/live.js";
 import { computeUsageCost, formatUsd, resolveModelPricing } from "../src/pricing.js";
 import {
@@ -36,7 +38,7 @@ import {
   runInitCli,
 } from "../src/setup.js";
 import { estimateBurnEtaSeconds, loadState, recordQuotaSample, saveState } from "../src/state.js";
-import { resolveTheme } from "../src/theme.js";
+import { listThemeNames, normalizeThemeName, resolveTheme } from "../src/theme.js";
 import { parseTranscriptText, resolveTurnMetrics } from "../src/transcript.js";
 
 function makeTempDir() {
@@ -1852,6 +1854,101 @@ test("init and uninstall setup wizard safely previews, backs up, updates, and re
     const badRes = applyInitSettings({ settingsPath: badPath, command: "agy-solbar" });
     assert.equal(badRes.ok, false);
     assert.equal(fs.readFileSync(badPath, "utf8"), "{ bad json");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("set/unset config CLI, extended themes (dracula/gruvbox/one-dark), and styles preview work cleanly", () => {
+  // Extended theme catalog & alias normalization
+  const names = listThemeNames();
+  assert.equal(names.length, 9);
+  for (const expected of ["dracula", "gruvbox", "one-dark"]) {
+    assert.ok(names.includes(expected), `missing theme ${expected}`);
+    const t = resolveTheme(expected);
+    assert.equal(t.name, expected);
+    assert.ok(t.ok && t.paceTrack && t.barTrackBg && t.crit);
+  }
+  assert.equal(normalizeThemeName("onedark"), "one-dark");
+  assert.equal(normalizeThemeName("gruvbox-dark"), "gruvbox");
+  assert.equal(normalizeThemeName("tokyonight"), "tokyo-night");
+  assert.equal(normalizeThemeName("nonexistent"), null);
+
+  // Pure validation & alias handling in applyConfigSetting
+  assert.equal(applyConfigSetting({}, "theme", "onedark").value, "one-dark");
+  assert.equal(applyConfigSetting({}, "theme", "unknown-theme").ok, false);
+  assert.equal(applyConfigSetting({}, "bar-style", "shade").value, "shade");
+  assert.equal(applyConfigSetting({}, "bar-style", "invalid").ok, false);
+  assert.equal(applyConfigSetting({}, "bar-width", "12").value, 12);
+  assert.equal(applyConfigSetting({}, "bar-width", "99").ok, false);
+  assert.equal(applyConfigSetting({}, "workspace", "true").keyPath, "fields.workspace");
+  assert.equal(applyConfigSetting({}, "fields.pacing", "false").value, false);
+
+  const tmpDir = makeTempDir();
+  try {
+    const cfgPath = path.join(tmpDir, "nested", "config.json");
+
+    // Dry run does not create file
+    const dry = writeConfigSetting({
+      configPath: cfgPath,
+      key: "theme",
+      value: "dracula",
+      dryRun: true,
+    });
+    assert.equal(dry.ok, true);
+    assert.equal(dry.value, "dracula");
+    assert.equal(fs.existsSync(cfgPath), false);
+
+    // Persists multiple settings cleanly and reloads via loadConfig
+    assert.equal(writeConfigSetting({ configPath: cfgPath, key: "theme", value: "gruvbox" }).ok, true);
+    assert.equal(writeConfigSetting({ configPath: cfgPath, key: "bar-style", value: "shade" }).ok, true);
+    assert.equal(writeConfigSetting({ configPath: cfgPath, key: "bar-width", value: "10" }).ok, true);
+    assert.equal(writeConfigSetting({ configPath: cfgPath, key: "workspace", value: "true" }).ok, true);
+
+    const loaded = loadConfig({ configPath: cfgPath, env: {} });
+    assert.equal(loaded.theme, "gruvbox");
+    assert.equal(loaded.barStyle, "shade");
+    assert.equal(loaded.barWidth, 10);
+    assert.equal(loaded.fields.workspace, true);
+
+    // Unset removes field and prunes empty fields object
+    const unField = writeConfigSetting({ configPath: cfgPath, key: "workspace", unset: true });
+    assert.equal(unField.ok, true);
+    assert.equal("fields" in JSON.parse(fs.readFileSync(cfgPath, "utf8")), false);
+
+    // Reset removes config file cleanly
+    const resetRes = writeConfigSetting({ configPath: cfgPath, reset: true });
+    assert.equal(resetRes.ok, true);
+    assert.equal(resetRes.existed, true);
+    assert.equal(fs.existsSync(cfgPath), false);
+
+    // Corrupt JSON file is never overwritten
+    const badCfg = path.join(tmpDir, "corrupt.json");
+    fs.writeFileSync(badCfg, "{ broken");
+    const badWrite = writeConfigSetting({ configPath: badCfg, key: "theme", value: "dracula" });
+    assert.equal(badWrite.ok, false);
+    assert.equal(fs.readFileSync(badCfg, "utf8"), "{ broken");
+
+    // CLI integration: styles and set/unset work end-to-end
+    const cliEntry = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/index.js");
+    const stylesOut = stripAnsi(
+      execFileSync(process.execPath, [cliEntry, "styles", "--en", "--no-color"], { encoding: "utf8" })
+    );
+    assert.match(stylesOut, /Pacing States/);
+    assert.match(stylesOut, /Under pace/);
+    assert.match(stylesOut, /Over pace/);
+    assert.match(stylesOut, /parallelogram/);
+    assert.match(stylesOut, /--ascii/);
+
+    const cliCfg = path.join(tmpDir, "cli-config.json");
+    execFileSync(process.execPath, [cliEntry, "set", "theme", "one-dark", `--config=${cliCfg}`], {
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(cliCfg, "utf8")), { theme: "one-dark" });
+    execFileSync(process.execPath, [cliEntry, "unset", "theme", `--config=${cliCfg}`], {
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(cliCfg, "utf8")), {});
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -3,12 +3,27 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "assets/**"
+      - "CHANGELOG.md"
+      - "README*.md"
+      - ".github/ISSUE_TEMPLATE/**"
   pull_request:
+    paths-ignore:
+      - "assets/**"
+      - "CHANGELOG.md"
+      - "README*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     name: ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +56,8 @@ jobs:
           node src/index.js render --demo --ascii --en --width=140
           node src/index.js config
           node src/index.js themes
+          node src/index.js styles
+          node src/index.js set theme dracula --dry-run
           node --input-type=module -e "import { execFileSync } from 'node:child_process'; const out = execFileSync(process.execPath, ['src/index.js'], { input: '{}', encoding: 'utf8' }); if (!out.includes('Antigravity')) throw new Error('Unexpected stdin output: ' + out);"
 
       - name: Verify POSIX launcher (Unix)

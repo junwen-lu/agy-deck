@@ -27,7 +27,7 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 - `src/render.js` — 4-line visual layout (dynamic mode + tokens + TPS row, context, quota, session), 8-cell seamless 3-tone solid bar / configurable & ASCII meters, width-aware degradation
 - `src/live.js` — universal read-only live session resolver for `cache-ttl` and `watch` subcommands
 - `src/setup.js` — interactive `init` / `uninstall` wizard for `agy` `settings.json` (with confirmation, backup, and `--dry-run`)
-- `src/index.js` — cross-platform CLI entrypoint (`init`, `uninstall`, `render --demo`, `cache-ttl`, `watch`, `themes`, `config`, `doctor`, stdin pipe)
+- `src/index.js` — cross-platform CLI entrypoint (`init`, `uninstall`, `set`, `unset`, `styles`, `render --demo`, `cache-ttl`, `watch`, `themes`, `config`, `doctor`, stdin pipe)
 - `tests/statusline.test.js` — `node:test` verification suite
 
 ## Rules

@@ -43,7 +43,7 @@ The default `gauge` meter uses 8 seamless foreground `■` cells (12.5% per cell
 
 ## Built-in Themes
 
-6 curated palettes (`solarized-dark`, `tokyo-night`, `catppuccin`, `nord`, `solarized-light`, plus `mono` for colorless terminals):
+9 curated palettes (`solarized-dark`, `tokyo-night`, `catppuccin`, `nord`, `dracula`, `gruvbox`, `one-dark`, `solarized-light`, plus `mono` for colorless terminals):
 
 ![agy-solbar built-in themes](./assets/themes.png)
 
@@ -109,9 +109,19 @@ npm run demo                           # Rich 4-line showcase
 npm run demo:fresh                     # Cold-start turn 0 showcase
 npm run demo:chill                     # Low usage showcase
 npm run demo:crit                      # High-watermark warning showcase
-npm run themes                         # Preview all 6 built-in themes
+npm run themes                         # Preview all 9 built-in themes
+npm run styles                         # Preview pacing states & all 8 bar styles live in your terminal
 npm run doctor                         # Inspect runtime, color level, config, state cache & render time
 npm test                               # Run node:test suite
+
+# Quick persistent customization (writes ~/.config/agy-solbar/config.json)
+node src/index.js set theme dracula
+node src/index.js set bar-style shade
+node src/index.js set bar-width 10
+node src/index.js set lang en
+node src/index.js set workspace true
+node src/index.js unset bar-style
+node src/index.js set --reset          # Restore default config
 
 # Preview flags
 node src/index.js render --demo --en --width=140
@@ -174,7 +184,7 @@ Generate a starter config with `node src/index.js config > ~/.config/agy-solbar/
 | Variable | Values / Example | Purpose |
 | :--- | :--- | :--- |
 | `AGY_SOLBAR_LANG` | `en` \| `zh` | Switch label language |
-| `AGY_SOLBAR_THEME` | `solarized-dark` \| `solarized-light` \| `nord` \| `catppuccin` \| `tokyo-night` \| `mono` | Built-in color theme |
+| `AGY_SOLBAR_THEME` | `solarized-dark` \| `solarized-light` \| `nord` \| `catppuccin` \| `tokyo-night` \| `dracula` \| `gruvbox` \| `one-dark` \| `mono` | Built-in color theme |
 | `AGY_SOLBAR_BAR_STYLE` | `gauge` (default) \| `shade` \| `square` \| `parallelogram` \| `line` \| `capsule` \| `block` \| `dot` | Built-in progress bar style |
 | `AGY_SOLBAR_BAR_WIDTH` | `3`–`20` (default `8`) | Progress bar cell count |
 | `AGY_SOLBAR_COLOR_LEVEL` | `auto` \| `truecolor` \| `256` \| `none` | Override ANSI color capability |
@@ -208,7 +218,7 @@ agy-solbar/
 │   ├── setup.js               # Safe interactive init / uninstall wizard
 │   ├── ansi.js                # Truecolor / 256-color downgrade & CJK width math
 │   ├── config.js              # Config file & AGY_SOLBAR_* env loader
-│   ├── theme.js               # 6 curated terminal themes
+│   ├── theme.js               # 9 curated terminal themes
 │   ├── pricing.js             # List-price table & USD cost estimator
 │   ├── transcript.js          # mtime-cached transcript.jsonl analyzer
 │   ├── state.js               # Local burn-rate & turn-timing cache

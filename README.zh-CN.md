@@ -41,7 +41,7 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
 
 ## 内置主题
 
-内置 6 套配色（`solarized-dark`、`tokyo-night`、`catppuccin`、`nord`、`solarized-light`，以及无色模式 `mono`）：
+内置 9 套配色（`solarized-dark`、`tokyo-night`、`catppuccin`、`nord`、`dracula`、`gruvbox`、`one-dark`、`solarized-light`，以及无色模式 `mono`）：
 
 ![agy-solbar 内置主题对比](./assets/themes.png)
 
@@ -57,7 +57,7 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
   - 自动检测 `COLORTERM` / `TERM_PROGRAM` / `TERM`，在 macOS 自带 Terminal.app 或未透传真彩色的 SSH / `tmux` 环境中自动降级到 256 色；
   - 支持 `--ascii` / `AGY_SOLBAR_ASCII=1` 纯 ASCII 符号兜底老字体；
   - 根据 `terminal_width` 按优先级逐步精简次要字段，避免状态栏换行错位。
-- **主题与字段自定义**：内置 `solarized-dark`、`solarized-light`、`nord`、`catppuccin`、`tokyo-night`、`mono` 6 套主题，支持 JSON 配置文件和 `AGY_SOLBAR_*` 环境变量覆盖。
+- **主题与字段自定义**：内置 9 套配色（`solarized-dark`、`tokyo-night`、`catppuccin`、`nord`、`dracula`、`gruvbox`、`one-dark`、`solarized-light`、`mono`），支持 `agy-solbar set <key> <value>` 一行命令持久化、JSON 配置文件和 `AGY_SOLBAR_*` 环境变量覆盖。
 
 ## 快速接入 Antigravity CLI（跨平台）
 
@@ -108,9 +108,19 @@ npm run demo                           # 默认示例（满载 4 行 + 耗尽预
 npm run demo:fresh                     # 新会话冷启动示例（稳态占位）
 npm run demo:chill                     # 低消耗示例
 npm run demo:crit                      # 高水位告警示例
-npm run themes                         # 预览全部 6 套内置主题
+npm run themes                         # 预览全部 9 套内置主题
+npm run styles                         # 在当前终端实时预览 4 种时间进度语义与 8 套进度条风格
 npm run doctor                         # 检查运行环境、颜色级别、配置、状态缓存与渲染耗时
 npm test                               # 运行单元测试
+
+# 一行命令快捷配置（自动写入 ~/.config/agy-solbar/config.json）
+node src/index.js set theme dracula
+node src/index.js set bar-style shade
+node src/index.js set bar-width 10
+node src/index.js set lang en
+node src/index.js set workspace true
+node src/index.js unset bar-style
+node src/index.js set --reset          # 恢复默认配置
 
 # CLI 预览参数
 node src/index.js render --demo --width=140
@@ -172,7 +182,7 @@ node src/index.js config                       # 导出当前生效的完整 JSO
 
 ### 2. 环境变量
 
-- `AGY_SOLBAR_THEME`：切换主题（`solarized-dark` / `solarized-light` / `nord` / `catppuccin` / `tokyo-night` / `mono`）
+- `AGY_SOLBAR_THEME`：切换主题（`solarized-dark` / `solarized-light` / `nord` / `catppuccin` / `tokyo-night` / `dracula` / `gruvbox` / `one-dark` / `mono`）
 - `AGY_SOLBAR_BAR_STYLE`：切换内置进度条风格（`gauge` 默认无缝三色方条 / `shade` 方括号网点 / `square` 小方块 / `parallelogram` 斜块 / `line` 现代细条 / `capsule` 胶囊半块 / `block` 方块 / `dot` 圆点）
 - `AGY_SOLBAR_BAR_WIDTH`：进度条格数（`3`–`20`，默认 `8`）
 - `AGY_SOLBAR_COLOR_LEVEL`：色彩输出级别（`auto` 自动检测，默认 / `truecolor` / `256` / `none`）
@@ -202,11 +212,11 @@ agy-solbar/
 │   └── statusline.sh          # POSIX sh 包装启动器（Unix 可选）
 ├── skills/agy-solbar/         # 附带的插件 Skill
 ├── src/
-│   ├── index.js               # 跨平台 CLI 入口（stdin 渲染 / init / uninstall / --demo / watch / cache-ttl / themes / config / doctor）
+│   ├── index.js               # 跨平台 CLI 入口（stdin 渲染 / init / uninstall / set / unset / styles / --demo / watch / cache-ttl / themes / config / doctor）
 │   ├── setup.js               # 安全交互式安装与卸载向导（含自动备份与 --dry-run）
 │   ├── pricing.js             # 各模型按量参考单价表与等值美元估算
 │   ├── config.js              # 默认配置、JSON 文件与环境变量加载
-│   ├── theme.js               # 6 套内置配色表（默认 Solarized Dark）
+│   ├── theme.js               # 9 套内置配色表（默认 Solarized Dark）
 │   ├── transcript.js          # transcript.jsonl 快速解析（轮次/时长/缓存命中/增量/累计 Token）
 │   ├── state.js               # 本地状态缓存（额度消耗斜率采样 & 轮次计时）
 │   ├── quota.js               # 多桶识别、动态三段筛选与耗尽预测

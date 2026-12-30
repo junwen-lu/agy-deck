@@ -2,6 +2,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { normalizeColorLevel } from "./ansi.js";
+import { listThemeNames, normalizeThemeName } from "./theme.js";
+
+export const VALID_BAR_STYLES = [
+  "gauge",
+  "shade",
+  "square",
+  "parallelogram",
+  "line",
+  "capsule",
+  "block",
+  "dot",
+];
 
 export const DEFAULT_FIELDS = {
   // Top mode row (Shift+Tab cycle_mode + YOLO status + session tokens + TPS)
@@ -184,9 +196,7 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
     if (fileColorLevel) cfg.colorLevel = fileColorLevel;
     if (
       typeof fileCfg.barStyle === "string" &&
-      ["gauge", "square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
-        fileCfg.barStyle.trim().toLowerCase()
-      )
+      VALID_BAR_STYLES.includes(fileCfg.barStyle.trim().toLowerCase())
     ) {
       cfg.barStyle = fileCfg.barStyle.trim().toLowerCase();
     }
@@ -250,9 +260,7 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   if (envColorLevel) cfg.colorLevel = envColorLevel;
   if (
     typeof env.AGY_SOLBAR_BAR_STYLE === "string" &&
-    ["gauge", "square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
-      env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase()
-    )
+    VALID_BAR_STYLES.includes(env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase())
   ) {
     cfg.barStyle = env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase();
   }
@@ -338,4 +346,349 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   }
 
   return cfg;
+}
+
+const TOP_LEVEL_KEY_MAP = {
+  theme: "theme",
+  lang: "lang",
+  language: "lang",
+  ascii: "ascii",
+  colorlevel: "colorLevel",
+  "color-level": "colorLevel",
+  color_level: "colorLevel",
+  barstyle: "barStyle",
+  "bar-style": "barStyle",
+  bar_style: "barStyle",
+  style: "barStyle",
+  barwidth: "barWidth",
+  "bar-width": "barWidth",
+  bar_width: "barWidth",
+  quotamode: "quotaMode",
+  "quota-mode": "quotaMode",
+  quota_mode: "quotaMode",
+  alwaysshow5hreset: "alwaysShow5hReset",
+  "always-show-5h-reset": "alwaysShow5hReset",
+  always_show_5h_reset: "alwaysShow5hReset",
+  stableheight: "stableHeight",
+  "stable-height": "stableHeight",
+  stable_height: "stableHeight",
+  compact: "compact",
+  nocolor: "noColor",
+  "no-color": "noColor",
+  no_color: "noColor",
+  warnpct: "warnPct",
+  "warn-pct": "warnPct",
+  warn_pct: "warnPct",
+  critpct: "critPct",
+  "crit-pct": "critPct",
+  crit_pct: "critPct",
+  contextwarnpct: "contextWarnPct",
+  "context-warn-pct": "contextWarnPct",
+  context_warn_pct: "contextWarnPct",
+  contextcritpct: "contextCritPct",
+  "context-crit-pct": "contextCritPct",
+  context_crit_pct: "contextCritPct",
+  cachettlseconds: "cacheTtlSeconds",
+  "cache-ttl-seconds": "cacheTtlSeconds",
+  cache_ttl_seconds: "cacheTtlSeconds",
+  cachettlmode: "cacheTtlMode",
+  "cache-ttl-mode": "cacheTtlMode",
+  cache_ttl_mode: "cacheTtlMode",
+};
+
+function resolveFieldKey(rawKey) {
+  const trimmed = String(rawKey || "").trim();
+  if (!trimmed) return null;
+  if (trimmed in DEFAULT_FIELDS) return trimmed;
+  const lower = trimmed.toLowerCase();
+  const normalizedSnake = lower.replace(/-/g, "_");
+  if (normalizedSnake in HIDE_ALIAS_MAP) return HIDE_ALIAS_MAP[normalizedSnake];
+  for (const canonical of Object.keys(DEFAULT_FIELDS)) {
+    if (canonical.toLowerCase() === lower) return canonical;
+  }
+  return null;
+}
+
+export function applyConfigSetting(baseConfig, rawKey, rawValue, { unset = false } = {}) {
+  const keyStr = typeof rawKey === "string" ? rawKey.trim() : "";
+  if (!keyStr) {
+    return { ok: false, error: "Missing configuration key." };
+  }
+
+  const next =
+    baseConfig && typeof baseConfig === "object" && !Array.isArray(baseConfig)
+      ? {
+          ...baseConfig,
+          ...(baseConfig.fields && typeof baseConfig.fields === "object"
+            ? { fields: { ...baseConfig.fields } }
+            : {}),
+        }
+      : {};
+
+  // Handle fields.<name> or direct field toggle aliases (except "compact" which is top-level preset)
+  const lowerKey = keyStr.toLowerCase();
+  let targetField = null;
+  if (lowerKey.startsWith("fields.")) {
+    targetField = resolveFieldKey(keyStr.slice("fields.".length));
+    if (!targetField) {
+      return {
+        ok: false,
+        error: `Unknown field "${keyStr}". Valid fields: ${Object.keys(DEFAULT_FIELDS).join(", ")}`,
+      };
+    }
+  } else if (!(lowerKey in TOP_LEVEL_KEY_MAP)) {
+    const maybeField = resolveFieldKey(keyStr);
+    if (maybeField) {
+      targetField = maybeField;
+    }
+  }
+
+  if (targetField) {
+    if (unset) {
+      if (next.fields && targetField in next.fields) {
+        delete next.fields[targetField];
+        if (Object.keys(next.fields).length === 0) delete next.fields;
+      }
+      return { ok: true, config: next, keyPath: `fields.${targetField}`, unset: true };
+    }
+    const parsedBool = parseBool(rawValue);
+    if (parsedBool === null) {
+      return {
+        ok: false,
+        error: `Invalid value "${rawValue}" for fields.${targetField}. Expected true|false|1|0.`,
+      };
+    }
+    if (!next.fields || typeof next.fields !== "object") next.fields = {};
+    next.fields[targetField] = parsedBool;
+    return {
+      ok: true,
+      config: next,
+      keyPath: `fields.${targetField}`,
+      value: parsedBool,
+      unset: false,
+    };
+  }
+
+  const canonicalKey = TOP_LEVEL_KEY_MAP[lowerKey];
+  if (!canonicalKey) {
+    return {
+      ok: false,
+      error: `Unknown setting "${keyStr}". Try: theme, lang, bar-style, bar-width, color-level, ascii, compact, quota-mode, cache-ttl-mode, cache-ttl-seconds, or fields.<name>.`,
+    };
+  }
+
+  if (unset) {
+    delete next[canonicalKey];
+    return { ok: true, config: next, keyPath: canonicalKey, unset: true };
+  }
+
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === "") {
+    return { ok: false, error: `Missing value for "${canonicalKey}".` };
+  }
+
+  let parsed;
+  switch (canonicalKey) {
+    case "theme": {
+      const normalized = normalizeThemeName(String(rawValue));
+      if (!normalized) {
+        return {
+          ok: false,
+          error: `Unknown theme "${rawValue}". Available themes: ${listThemeNames().join(", ")}.`,
+        };
+      }
+      parsed = normalized;
+      break;
+    }
+    case "lang": {
+      const v = String(rawValue).trim().toLowerCase();
+      if (v !== "zh" && v !== "en") {
+        return { ok: false, error: `Invalid lang "${rawValue}". Expected zh or en.` };
+      }
+      parsed = v;
+      break;
+    }
+    case "barStyle": {
+      const v = String(rawValue).trim().toLowerCase();
+      if (!VALID_BAR_STYLES.includes(v)) {
+        return {
+          ok: false,
+          error: `Invalid barStyle "${rawValue}". Valid styles: ${VALID_BAR_STYLES.join(", ")}.`,
+        };
+      }
+      parsed = v;
+      break;
+    }
+    case "barWidth": {
+      parsed = parseIntInRange(rawValue, 3, 20);
+      if (parsed === null) {
+        return { ok: false, error: `Invalid barWidth "${rawValue}". Expected integer 3–20.` };
+      }
+      break;
+    }
+    case "colorLevel": {
+      parsed = normalizeColorLevel(String(rawValue));
+      if (!parsed) {
+        return {
+          ok: false,
+          error: `Invalid colorLevel "${rawValue}". Expected auto, truecolor, 256, or none.`,
+        };
+      }
+      break;
+    }
+    case "quotaMode": {
+      const v = String(rawValue).trim().toLowerCase();
+      if (!["dynamic", "active", "all"].includes(v)) {
+        return {
+          ok: false,
+          error: `Invalid quotaMode "${rawValue}". Expected dynamic, active, or all.`,
+        };
+      }
+      parsed = v;
+      break;
+    }
+    case "cacheTtlMode": {
+      const v = String(rawValue).trim().toLowerCase();
+      if (v !== "clock" && v !== "countdown") {
+        return {
+          ok: false,
+          error: `Invalid cacheTtlMode "${rawValue}". Expected clock or countdown.`,
+        };
+      }
+      parsed = v;
+      break;
+    }
+    case "cacheTtlSeconds": {
+      parsed = parseIntInRange(rawValue, 30, 86400);
+      if (parsed === null) {
+        return {
+          ok: false,
+          error: `Invalid cacheTtlSeconds "${rawValue}". Expected integer 30–86400.`,
+        };
+      }
+      break;
+    }
+    case "warnPct":
+    case "contextWarnPct": {
+      parsed = parseFloatInRange(rawValue, 1, 99);
+      if (parsed === null) {
+        return { ok: false, error: `Invalid ${canonicalKey} "${rawValue}". Expected 1–99.` };
+      }
+      break;
+    }
+    case "critPct":
+    case "contextCritPct": {
+      parsed = parseFloatInRange(rawValue, 1, 100);
+      if (parsed === null) {
+        return { ok: false, error: `Invalid ${canonicalKey} "${rawValue}". Expected 1–100.` };
+      }
+      break;
+    }
+    case "ascii":
+    case "compact":
+    case "noColor":
+    case "stableHeight":
+    case "alwaysShow5hReset": {
+      parsed = parseBool(rawValue);
+      if (parsed === null) {
+        return {
+          ok: false,
+          error: `Invalid value "${rawValue}" for ${canonicalKey}. Expected true|false|1|0.`,
+        };
+      }
+      break;
+    }
+    default:
+      return { ok: false, error: `Unsupported key "${canonicalKey}".` };
+  }
+
+  next[canonicalKey] = parsed;
+  return { ok: true, config: next, keyPath: canonicalKey, value: parsed, unset: false };
+}
+
+function writeJsonAtomic(filePath, obj) {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(obj, null, 2)}\n`, "utf8");
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore cleanup errors
+    }
+    throw err;
+  }
+}
+
+export function writeConfigSetting({
+  configPath = null,
+  env = process.env,
+  key = null,
+  value = null,
+  unset = false,
+  reset = false,
+  dryRun = false,
+} = {}) {
+  const resolvedPath = configPath ? expandHome(configPath) : getDefaultConfigPath(env);
+
+  if (reset) {
+    const existed = fs.existsSync(resolvedPath);
+    if (!dryRun && existed) {
+      fs.rmSync(resolvedPath, { force: true });
+    }
+    return { ok: true, configPath: resolvedPath, reset: true, existed, dryRun };
+  }
+
+  let existing = {};
+  if (fs.existsSync(resolvedPath)) {
+    try {
+      const raw = fs.readFileSync(resolvedPath, "utf8").trim();
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return {
+            ok: false,
+            configPath: resolvedPath,
+            error: `Config file ${resolvedPath} must contain a JSON object.`,
+          };
+        }
+        existing = parsed;
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        configPath: resolvedPath,
+        error: `Existing config file ${resolvedPath} is not valid JSON (${err.message}). Fix it manually before running set.`,
+      };
+    }
+  }
+
+  const applied = applyConfigSetting(existing, key, value, { unset });
+  if (!applied.ok) {
+    return { ...applied, configPath: resolvedPath };
+  }
+
+  if (!dryRun) {
+    try {
+      writeJsonAtomic(resolvedPath, applied.config);
+    } catch (err) {
+      return {
+        ok: false,
+        configPath: resolvedPath,
+        error: `Failed to write ${resolvedPath}: ${err.message}`,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    configPath: resolvedPath,
+    keyPath: applied.keyPath,
+    value: applied.value,
+    unset: applied.unset,
+    config: applied.config,
+    dryRun,
+  };
 }

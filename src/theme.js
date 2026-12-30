@@ -149,6 +149,93 @@ export const THEMES = {
     gitDirty: "#e0af68",
     badge: "#7aa2f7",
   },
+  dracula: {
+    name: "dracula",
+    label: "#8b93b8",
+    secondary: "#a9b1d6",
+    text: "#f8f8f2",
+    model: "#bd93f9",
+    modelGemini: "#8be9fd",
+    modelClaude: "#ffb86c",
+    modelOpenai: "#50fa7b",
+    effortXHigh: "#ff79c6",
+    effortHigh: "#8be9fd",
+    effortMedium: "#bd93f9",
+    effortLow: "#8b93b8",
+    muted: "#6272a4",
+    sep: "#6272a4",
+    track: "#6272a4",
+    paceTrack: "#216e47",
+    barTrackBg: "#44475a",
+    paceNeedle: "#f8f8f2",
+    paceOverNeedle: "#ff5555",
+    ok: "#50fa7b",
+    contextOk: "#50fa7b",
+    warn: "#f1fa8c",
+    crit: "#ff5555",
+    accent: "#8be9fd",
+    git: "#50fa7b",
+    gitDirty: "#ffb86c",
+    badge: "#bd93f9",
+  },
+  gruvbox: {
+    name: "gruvbox",
+    label: "#a89984",
+    secondary: "#bdae93",
+    text: "#ebdbb2",
+    model: "#d5c4a1",
+    modelGemini: "#83a598",
+    modelClaude: "#fe8019",
+    modelOpenai: "#8ec07c",
+    effortXHigh: "#d3869b",
+    effortHigh: "#8ec07c",
+    effortMedium: "#d5c4a1",
+    effortLow: "#a89984",
+    muted: "#7c6f64",
+    sep: "#665c54",
+    track: "#665c54",
+    paceTrack: "#5c6622",
+    barTrackBg: "#504945",
+    paceNeedle: "#ebdbb2",
+    paceOverNeedle: "#fb4934",
+    ok: "#b8bb26",
+    contextOk: "#b8bb26",
+    warn: "#fabd2f",
+    crit: "#fb4934",
+    accent: "#8ec07c",
+    git: "#b8bb26",
+    gitDirty: "#fe8019",
+    badge: "#83a598",
+  },
+  "one-dark": {
+    name: "one-dark",
+    label: "#7f848e",
+    secondary: "#9da5b4",
+    text: "#dcdfe4",
+    model: "#abb2bf",
+    modelGemini: "#61afef",
+    modelClaude: "#d19a66",
+    modelOpenai: "#56b6c2",
+    effortXHigh: "#c678dd",
+    effortHigh: "#56b6c2",
+    effortMedium: "#abb2bf",
+    effortLow: "#7f848e",
+    muted: "#5c6370",
+    sep: "#4b5263",
+    track: "#4b5263",
+    paceTrack: "#436136",
+    barTrackBg: "#4b5263",
+    paceNeedle: "#dcdfe4",
+    paceOverNeedle: "#e06c75",
+    ok: "#98c379",
+    contextOk: "#98c379",
+    warn: "#e5c07b",
+    crit: "#e06c75",
+    accent: "#56b6c2",
+    git: "#98c379",
+    gitDirty: "#e5c07b",
+    badge: "#61afef",
+  },
   mono: {
     name: "mono",
     label: null,
@@ -180,13 +267,29 @@ export const THEMES = {
   },
 };
 
+const THEME_ALIASES = {
+  solarized: "solarized-dark",
+  tokyonight: "tokyo-night",
+  onedark: "one-dark",
+  "gruvbox-dark": "gruvbox",
+  "catppuccin-mocha": "catppuccin",
+};
+
+export function normalizeThemeName(name) {
+  if (typeof name !== "string") return null;
+  const key = name.trim().toLowerCase();
+  if (!key) return null;
+  const resolved = THEME_ALIASES[key] || key;
+  return resolved in THEMES ? resolved : null;
+}
+
 export function listThemeNames() {
   return Object.keys(THEMES);
 }
 
 export function resolveTheme(name, overrides = null, noColor = false) {
   if (noColor) return { ...THEMES.mono };
-  const key = typeof name === "string" ? name.trim().toLowerCase() : "solarized-dark";
+  const key = normalizeThemeName(name) || "solarized-dark";
   const base = THEMES[key] || SOLARIZED_DARK;
   if (!overrides || typeof overrides !== "object") {
     return { ...base };

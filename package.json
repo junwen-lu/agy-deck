@@ -42,6 +42,7 @@
     "cache-ttl": "node src/index.js cache-ttl",
     "watch": "node src/index.js watch",
     "themes": "node src/index.js themes",
+    "styles": "node src/index.js styles",
     "doctor": "node src/index.js doctor",
     "test": "node --test tests/statusline.test.js"
   },
