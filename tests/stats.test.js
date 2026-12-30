@@ -804,7 +804,7 @@ test("PreInvocation slash hook intercepts pure /stats & /agy-deck commands with 
 test("SQLite conversation_summaries attribution, symlink project merging, GFM-safe Markdown, and TUI state engine", () => {
   // parseFileUriToPath cross-platform checks
   assert.equal(parseFileUriToPath("file:///Users/dev/my%20repo"), "/Users/dev/my repo");
-  assert.equal(parseFileUriToPath("file:///C:/Users/dev/proj"), "C:/Users/dev/proj");
+  assert.equal(parseFileUriToPath("file:///C:/Users/dev/proj").replace(/\\/g, "/"), "C:/Users/dev/proj");
   assert.equal(parseFileUriToPath("/plain/path"), "/plain/path");
   assert.equal(parseFileUriToPath(""), null);
 

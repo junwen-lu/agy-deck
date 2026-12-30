@@ -32,10 +32,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js ${{ matrix.node }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
 
@@ -61,6 +61,8 @@ jobs:
           node src/index.js themes
           node src/index.js styles
           node src/index.js stats --brain-dir=/nonexistent-agy-deck-ci --no-color
+          node src/index.js stats -i --brain-dir=/nonexistent-agy-deck-ci --no-color
+          node src/index.js hook
           node src/index.js set theme dracula --dry-run
           node --input-type=module -e "import { execFileSync } from 'node:child_process'; const out = execFileSync(process.execPath, ['src/index.js'], { input: '{}', encoding: 'utf8' }); if (!out.includes('Antigravity')) throw new Error('Unexpected stdin output: ' + out);"
 
