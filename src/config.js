@@ -2,7 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { normalizeColorLevel } from "./ansi.js";
+import { expandHome, readJsonObject, writeJsonAtomic } from "./fs-utils.js";
 import { listThemeNames, normalizeThemeName } from "./theme.js";
+
+export { expandHome };
 
 export const VALID_BAR_STYLES = [
   "gauge",
@@ -132,28 +135,216 @@ function parseBool(value) {
   return null;
 }
 
+function parseEnum(value, allowed) {
+  if (typeof value !== "string") return null;
+  const v = value.trim().toLowerCase();
+  return allowed.includes(v) ? v : null;
+}
+
 function parseIntInRange(value, min, max) {
-  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
-  if (!Number.isFinite(n)) return null;
-  const i = Math.floor(n);
-  if (i < min || i > max) return null;
-  return i;
+  let n;
+  if (typeof value === "number") {
+    if (!Number.isInteger(value)) return null;
+    n = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[+-]?\d+$/.test(trimmed)) return null;
+    n = Number(trimmed);
+    if (!Number.isSafeInteger(n)) return null;
+  } else {
+    return null;
+  }
+  if (n < min || n > max) return null;
+  return n;
 }
 
 function parseFloatInRange(value, min, max) {
-  const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
+  let n;
+  if (typeof value === "number") {
+    n = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
+    n = Number(trimmed);
+  } else {
+    return null;
+  }
   if (!Number.isFinite(n)) return null;
   if (n < min || n > max) return null;
   return n;
 }
 
-export function expandHome(filePath) {
-  if (typeof filePath !== "string" || !filePath) return filePath;
-  if (filePath === "~") return os.homedir();
-  if (filePath.startsWith("~/") || filePath.startsWith("~\\")) {
-    return path.join(os.homedir(), filePath.slice(2));
+function parseColorLevel(value) {
+  if (value === 256) return "256";
+  if (typeof value !== "string") return null;
+  return normalizeColorLevel(value);
+}
+
+function boolSpec(key, env, aliases) {
+  return {
+    type: "bool",
+    env,
+    aliases,
+    parse: parseBool,
+    formatError: (raw) => `Invalid value "${raw}" for ${key}. Expected true|false|1|0.`,
+  };
+}
+
+function enumSpec(key, env, aliases, values, expectedDesc = null) {
+  const desc = expectedDesc || values.join(", ");
+  return {
+    type: "enum",
+    env,
+    aliases,
+    values,
+    parse: (raw) => parseEnum(raw, values),
+    formatError: (raw) => `Invalid ${key} "${raw}". Expected ${desc}.`,
+  };
+}
+
+function intSpec(key, env, aliases, min, max) {
+  return {
+    type: "int",
+    env,
+    aliases,
+    min,
+    max,
+    parse: (raw) => parseIntInRange(raw, min, max),
+    formatError: (raw) => `Invalid ${key} "${raw}". Expected integer ${min}–${max}.`,
+  };
+}
+
+function floatSpec(key, env, aliases, min, max) {
+  return {
+    type: "float",
+    env,
+    aliases,
+    min,
+    max,
+    parse: (raw) => parseFloatInRange(raw, min, max),
+    formatError: (raw) => `Invalid ${key} "${raw}". Expected ${min}–${max}.`,
+  };
+}
+
+/**
+ * Single declarative schema table for all validated configuration keys.
+ * Shared by loadConfig (config file + AGY_SOLBAR_* env) and applyConfigSetting (set/unset CLI)
+ * so ranges, enums, aliases, and boolean rules never drift.
+ */
+export const CONFIG_SCHEMA = {
+  theme: {
+    type: "theme",
+    env: "AGY_SOLBAR_THEME",
+    aliases: ["theme"],
+    parse: (raw) => (typeof raw === "string" ? normalizeThemeName(raw) : null),
+    formatError: (raw) =>
+      `Unknown theme "${raw}". Available themes: ${listThemeNames().join(", ")}.`,
+  },
+  lang: enumSpec("lang", "AGY_SOLBAR_LANG", ["lang", "language"], ["zh", "en"], "zh or en"),
+  barStyle: {
+    type: "enum",
+    env: "AGY_SOLBAR_BAR_STYLE",
+    aliases: ["barstyle", "bar-style", "bar_style", "style"],
+    values: VALID_BAR_STYLES,
+    parse: (raw) => parseEnum(raw, VALID_BAR_STYLES),
+    formatError: (raw) =>
+      `Invalid barStyle "${raw}". Valid styles: ${VALID_BAR_STYLES.join(", ")}.`,
+  },
+  barWidth: intSpec(
+    "barWidth",
+    "AGY_SOLBAR_BAR_WIDTH",
+    ["barwidth", "bar-width", "bar_width"],
+    3,
+    20
+  ),
+  colorLevel: {
+    type: "enum",
+    env: "AGY_SOLBAR_COLOR_LEVEL",
+    aliases: ["colorlevel", "color-level", "color_level"],
+    values: ["auto", "truecolor", "256", "none"],
+    parse: parseColorLevel,
+    formatError: (raw) =>
+      `Invalid colorLevel "${raw}". Expected auto, truecolor, 256, or none.`,
+  },
+  ascii: boolSpec("ascii", "AGY_SOLBAR_ASCII", ["ascii"]),
+  compact: boolSpec("compact", "AGY_SOLBAR_COMPACT", ["compact"]),
+  noColor: boolSpec("noColor", "AGY_SOLBAR_NO_COLOR", ["nocolor", "no-color", "no_color"]),
+  quotaMode: enumSpec(
+    "quotaMode",
+    "AGY_SOLBAR_QUOTA_MODE",
+    ["quotamode", "quota-mode", "quota_mode"],
+    ["dynamic", "active", "all"],
+    "dynamic, active, or all"
+  ),
+  alwaysShow5hReset: boolSpec(
+    "alwaysShow5hReset",
+    "AGY_SOLBAR_ALWAYS_SHOW_5H_RESET",
+    ["alwaysshow5hreset", "always-show-5h-reset", "always_show_5h_reset"]
+  ),
+  stableHeight: boolSpec(
+    "stableHeight",
+    "AGY_SOLBAR_STABLE_HEIGHT",
+    ["stableheight", "stable-height", "stable_height"]
+  ),
+  warnPct: floatSpec(
+    "warnPct",
+    "AGY_SOLBAR_WARN_PCT",
+    ["warnpct", "warn-pct", "warn_pct"],
+    1,
+    99
+  ),
+  critPct: floatSpec(
+    "critPct",
+    "AGY_SOLBAR_CRIT_PCT",
+    ["critpct", "crit-pct", "crit_pct"],
+    1,
+    100
+  ),
+  contextWarnPct: floatSpec(
+    "contextWarnPct",
+    "AGY_SOLBAR_CONTEXT_WARN_PCT",
+    ["contextwarnpct", "context-warn-pct", "context_warn_pct"],
+    1,
+    99
+  ),
+  contextCritPct: floatSpec(
+    "contextCritPct",
+    "AGY_SOLBAR_CONTEXT_CRIT_PCT",
+    ["contextcritpct", "context-crit-pct", "context_crit_pct"],
+    1,
+    100
+  ),
+  autoCompactRatio: floatSpec(
+    "autoCompactRatio",
+    "AGY_SOLBAR_AUTO_COMPACT_RATIO",
+    ["autocompactratio", "auto-compact-ratio", "auto_compact_ratio"],
+    0.3,
+    0.99
+  ),
+  cacheTtlSeconds: intSpec(
+    "cacheTtlSeconds",
+    "AGY_SOLBAR_CACHE_TTL_SECONDS",
+    ["cachettlseconds", "cache-ttl-seconds", "cache_ttl_seconds"],
+    30,
+    86400
+  ),
+  cacheTtlMode: enumSpec(
+    "cacheTtlMode",
+    "AGY_SOLBAR_CACHE_TTL_MODE",
+    ["cachettlmode", "cache-ttl-mode", "cache_ttl_mode"],
+    ["clock", "countdown"],
+    "clock or countdown"
+  ),
+};
+
+const TOP_LEVEL_KEY_MAP = Object.create(null);
+for (const [canonicalKey, spec] of Object.entries(CONFIG_SCHEMA)) {
+  TOP_LEVEL_KEY_MAP[canonicalKey.toLowerCase()] = canonicalKey;
+  if (Array.isArray(spec.aliases)) {
+    for (const alias of spec.aliases) {
+      TOP_LEVEL_KEY_MAP[alias.toLowerCase()] = canonicalKey;
+    }
   }
-  return filePath;
 }
 
 export function getDefaultConfigPath(env = process.env) {
@@ -166,20 +357,10 @@ export function getDefaultConfigPath(env = process.env) {
   return path.join(base, "agy-solbar", "config.json");
 }
 
-function readJsonSafe(filePath) {
-  try {
-    if (!filePath || !fs.existsSync(filePath)) return null;
-    const raw = fs.readFileSync(filePath, "utf8");
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 export function loadConfig({ env = process.env, configPath = null, overrides = null } = {}) {
-  const resolvedPath = configPath || getDefaultConfigPath(env);
-  const fileCfg = readJsonSafe(resolvedPath);
+  const resolvedPath = configPath ? expandHome(configPath) : getDefaultConfigPath(env);
+  const fileResult = readJsonObject(resolvedPath);
+  const fileCfg = fileResult.exists && !fileResult.error ? fileResult.data : null;
 
   const cfg = {
     ...DEFAULT_CONFIG,
@@ -189,19 +370,12 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   };
 
   if (fileCfg) {
-    if (typeof fileCfg.theme === "string" && fileCfg.theme.trim()) cfg.theme = fileCfg.theme.trim();
-    if (fileCfg.lang === "zh" || fileCfg.lang === "en") cfg.lang = fileCfg.lang;
-    if (typeof fileCfg.ascii === "boolean") cfg.ascii = fileCfg.ascii;
-    const fileColorLevel = normalizeColorLevel(fileCfg.colorLevel);
-    if (fileColorLevel) cfg.colorLevel = fileColorLevel;
-    if (
-      typeof fileCfg.barStyle === "string" &&
-      VALID_BAR_STYLES.includes(fileCfg.barStyle.trim().toLowerCase())
-    ) {
-      cfg.barStyle = fileCfg.barStyle.trim().toLowerCase();
+    for (const [key, spec] of Object.entries(CONFIG_SCHEMA)) {
+      if (Object.hasOwn(fileCfg, key)) {
+        const parsed = spec.parse(fileCfg[key]);
+        if (parsed !== null) cfg[key] = parsed;
+      }
     }
-    const bw = parseIntInRange(fileCfg.barWidth, 3, 20);
-    if (bw !== null) cfg.barWidth = bw;
     if (typeof fileCfg.barFilled === "string" && fileCfg.barFilled.length > 0) {
       cfg.barFilled = fileCfg.barFilled;
     }
@@ -210,79 +384,31 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
     }
     if (typeof fileCfg.separator === "string") cfg.separator = fileCfg.separator;
     if (typeof fileCfg.quotaGap === "string") cfg.quotaGap = fileCfg.quotaGap;
-    if (["dynamic", "active", "all"].includes(fileCfg.quotaMode)) cfg.quotaMode = fileCfg.quotaMode;
-    if (typeof fileCfg.alwaysShow5hReset === "boolean") {
-      cfg.alwaysShow5hReset = fileCfg.alwaysShow5hReset;
-    }
-    if (typeof fileCfg.stableHeight === "boolean") {
-      cfg.stableHeight = fileCfg.stableHeight;
-    }
-    if (typeof fileCfg.compact === "boolean") cfg.compact = fileCfg.compact;
-    if (typeof fileCfg.noColor === "boolean") cfg.noColor = fileCfg.noColor;
-    const wp = parseFloatInRange(fileCfg.warnPct, 1, 99);
-    if (wp !== null) cfg.warnPct = wp;
-    const cp = parseFloatInRange(fileCfg.critPct, 1, 100);
-    if (cp !== null) cfg.critPct = cp;
-    const cwp = parseFloatInRange(fileCfg.contextWarnPct, 1, 99);
-    if (cwp !== null) cfg.contextWarnPct = cwp;
-    const ccp = parseFloatInRange(fileCfg.contextCritPct, 1, 100);
-    if (ccp !== null) cfg.contextCritPct = ccp;
-    const acr = parseFloatInRange(fileCfg.autoCompactRatio, 0.3, 0.99);
-    if (acr !== null) cfg.autoCompactRatio = acr;
-    const ttl = parseIntInRange(fileCfg.cacheTtlSeconds, 30, 86400);
-    if (ttl !== null) cfg.cacheTtlSeconds = ttl;
-    if (fileCfg.cacheTtlMode === "clock" || fileCfg.cacheTtlMode === "countdown") {
-      cfg.cacheTtlMode = fileCfg.cacheTtlMode;
-    }
-    if (fileCfg.colors && typeof fileCfg.colors === "object") {
+    if (fileCfg.colors && typeof fileCfg.colors === "object" && !Array.isArray(fileCfg.colors)) {
       cfg.colors = { ...fileCfg.colors };
     }
-    if (fileCfg.pricing && typeof fileCfg.pricing === "object") {
+    if (fileCfg.pricing && typeof fileCfg.pricing === "object" && !Array.isArray(fileCfg.pricing)) {
       cfg.pricing = { ...fileCfg.pricing };
     }
-    if (fileCfg.fields && typeof fileCfg.fields === "object") {
+    if (fileCfg.fields && typeof fileCfg.fields === "object" && !Array.isArray(fileCfg.fields)) {
       for (const [k, v] of Object.entries(fileCfg.fields)) {
-        if (k in cfg.fields && typeof v === "boolean") {
-          cfg.fields[k] = v;
+        if (Object.hasOwn(cfg.fields, k)) {
+          const parsedBool = parseBool(v);
+          if (parsedBool !== null) {
+            cfg.fields[k] = parsedBool;
+          }
         }
       }
     }
   }
 
-  // Environment variable overrides
-  if (env.AGY_SOLBAR_THEME) cfg.theme = env.AGY_SOLBAR_THEME.trim();
-  if (env.AGY_SOLBAR_LANG === "zh" || env.AGY_SOLBAR_LANG === "en") {
-    cfg.lang = env.AGY_SOLBAR_LANG;
+  // Environment variable overrides (validated through CONFIG_SCHEMA)
+  for (const [key, spec] of Object.entries(CONFIG_SCHEMA)) {
+    if (spec.env && env[spec.env] !== undefined) {
+      const parsed = spec.parse(env[spec.env]);
+      if (parsed !== null) cfg[key] = parsed;
+    }
   }
-  const envAscii = parseBool(env.AGY_SOLBAR_ASCII);
-  if (envAscii !== null) cfg.ascii = envAscii;
-  const envColorLevel = normalizeColorLevel(env.AGY_SOLBAR_COLOR_LEVEL);
-  if (envColorLevel) cfg.colorLevel = envColorLevel;
-  if (
-    typeof env.AGY_SOLBAR_BAR_STYLE === "string" &&
-    VALID_BAR_STYLES.includes(env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase())
-  ) {
-    cfg.barStyle = env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase();
-  }
-  const envBw = parseIntInRange(env.AGY_SOLBAR_BAR_WIDTH, 3, 20);
-  if (envBw !== null) cfg.barWidth = envBw;
-  if (["dynamic", "active", "all"].includes(env.AGY_SOLBAR_QUOTA_MODE)) {
-    cfg.quotaMode = env.AGY_SOLBAR_QUOTA_MODE;
-  }
-  const envReset = parseBool(env.AGY_SOLBAR_ALWAYS_SHOW_5H_RESET);
-  if (envReset !== null) cfg.alwaysShow5hReset = envReset;
-
-  const envStableHeight = parseBool(env.AGY_SOLBAR_STABLE_HEIGHT);
-  if (envStableHeight !== null) cfg.stableHeight = envStableHeight;
-
-  const envCacheTtl = parseIntInRange(env.AGY_SOLBAR_CACHE_TTL_SECONDS, 30, 86400);
-  if (envCacheTtl !== null) cfg.cacheTtlSeconds = envCacheTtl;
-  if (env.AGY_SOLBAR_CACHE_TTL_MODE === "clock" || env.AGY_SOLBAR_CACHE_TTL_MODE === "countdown") {
-    cfg.cacheTtlMode = env.AGY_SOLBAR_CACHE_TTL_MODE;
-  }
-
-  const envCompact = parseBool(env.AGY_SOLBAR_COMPACT);
-  if (envCompact !== null) cfg.compact = envCompact;
 
   const envWorkspace = parseBool(env.AGY_SOLBAR_SHOW_WORKSPACE);
   if (envWorkspace !== null) cfg.fields.workspace = envWorkspace;
@@ -290,18 +416,21 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   const envAgentStatus = parseBool(env.AGY_SOLBAR_SHOW_AGENT_STATUS);
   if (envAgentStatus !== null) cfg.fields.agentStatus = envAgentStatus;
 
-  const envNoColor = parseBool(env.AGY_SOLBAR_NO_COLOR);
-  if (envNoColor !== null) {
-    cfg.noColor = envNoColor;
-  } else if (env.NO_COLOR !== undefined && env.NO_COLOR !== "") {
+  if (
+    parseBool(env.AGY_SOLBAR_NO_COLOR) === null &&
+    env.NO_COLOR !== undefined &&
+    env.NO_COLOR !== ""
+  ) {
     cfg.noColor = true;
   }
 
   if (typeof env.AGY_SOLBAR_HIDE === "string" && env.AGY_SOLBAR_HIDE.trim()) {
     for (const token of env.AGY_SOLBAR_HIDE.split(",")) {
       const normalized = token.trim().toLowerCase();
-      const key = HIDE_ALIAS_MAP[normalized] || token.trim();
-      if (key in cfg.fields) {
+      const key = Object.hasOwn(HIDE_ALIAS_MAP, normalized)
+        ? HIDE_ALIAS_MAP[normalized]
+        : token.trim();
+      if (Object.hasOwn(cfg.fields, key)) {
         cfg.fields[key] = false;
       }
     }
@@ -310,8 +439,10 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   if (typeof env.AGY_SOLBAR_SHOW === "string" && env.AGY_SOLBAR_SHOW.trim()) {
     for (const token of env.AGY_SOLBAR_SHOW.split(",")) {
       const normalized = token.trim().toLowerCase();
-      const key = HIDE_ALIAS_MAP[normalized] || token.trim();
-      if (key in cfg.fields) {
+      const key = Object.hasOwn(HIDE_ALIAS_MAP, normalized)
+        ? HIDE_ALIAS_MAP[normalized]
+        : token.trim();
+      if (Object.hasOwn(cfg.fields, key)) {
         cfg.fields[key] = true;
       }
     }
@@ -348,61 +479,13 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   return cfg;
 }
 
-const TOP_LEVEL_KEY_MAP = {
-  theme: "theme",
-  lang: "lang",
-  language: "lang",
-  ascii: "ascii",
-  colorlevel: "colorLevel",
-  "color-level": "colorLevel",
-  color_level: "colorLevel",
-  barstyle: "barStyle",
-  "bar-style": "barStyle",
-  bar_style: "barStyle",
-  style: "barStyle",
-  barwidth: "barWidth",
-  "bar-width": "barWidth",
-  bar_width: "barWidth",
-  quotamode: "quotaMode",
-  "quota-mode": "quotaMode",
-  quota_mode: "quotaMode",
-  alwaysshow5hreset: "alwaysShow5hReset",
-  "always-show-5h-reset": "alwaysShow5hReset",
-  always_show_5h_reset: "alwaysShow5hReset",
-  stableheight: "stableHeight",
-  "stable-height": "stableHeight",
-  stable_height: "stableHeight",
-  compact: "compact",
-  nocolor: "noColor",
-  "no-color": "noColor",
-  no_color: "noColor",
-  warnpct: "warnPct",
-  "warn-pct": "warnPct",
-  warn_pct: "warnPct",
-  critpct: "critPct",
-  "crit-pct": "critPct",
-  crit_pct: "critPct",
-  contextwarnpct: "contextWarnPct",
-  "context-warn-pct": "contextWarnPct",
-  context_warn_pct: "contextWarnPct",
-  contextcritpct: "contextCritPct",
-  "context-crit-pct": "contextCritPct",
-  context_crit_pct: "contextCritPct",
-  cachettlseconds: "cacheTtlSeconds",
-  "cache-ttl-seconds": "cacheTtlSeconds",
-  cache_ttl_seconds: "cacheTtlSeconds",
-  cachettlmode: "cacheTtlMode",
-  "cache-ttl-mode": "cacheTtlMode",
-  cache_ttl_mode: "cacheTtlMode",
-};
-
 function resolveFieldKey(rawKey) {
   const trimmed = String(rawKey || "").trim();
   if (!trimmed) return null;
-  if (trimmed in DEFAULT_FIELDS) return trimmed;
+  if (Object.hasOwn(DEFAULT_FIELDS, trimmed)) return trimmed;
   const lower = trimmed.toLowerCase();
   const normalizedSnake = lower.replace(/-/g, "_");
-  if (normalizedSnake in HIDE_ALIAS_MAP) return HIDE_ALIAS_MAP[normalizedSnake];
+  if (Object.hasOwn(HIDE_ALIAS_MAP, normalizedSnake)) return HIDE_ALIAS_MAP[normalizedSnake];
   for (const canonical of Object.keys(DEFAULT_FIELDS)) {
     if (canonical.toLowerCase() === lower) return canonical;
   }
@@ -419,7 +502,9 @@ export function applyConfigSetting(baseConfig, rawKey, rawValue, { unset = false
     baseConfig && typeof baseConfig === "object" && !Array.isArray(baseConfig)
       ? {
           ...baseConfig,
-          ...(baseConfig.fields && typeof baseConfig.fields === "object"
+          ...(baseConfig.fields &&
+          typeof baseConfig.fields === "object" &&
+          !Array.isArray(baseConfig.fields)
             ? { fields: { ...baseConfig.fields } }
             : {}),
         }
@@ -445,7 +530,7 @@ export function applyConfigSetting(baseConfig, rawKey, rawValue, { unset = false
 
   if (targetField) {
     if (unset) {
-      if (next.fields && targetField in next.fields) {
+      if (next.fields && Object.hasOwn(next.fields, targetField)) {
         delete next.fields[targetField];
         if (Object.keys(next.fields).length === 0) delete next.fields;
       }
@@ -458,7 +543,9 @@ export function applyConfigSetting(baseConfig, rawKey, rawValue, { unset = false
         error: `Invalid value "${rawValue}" for fields.${targetField}. Expected true|false|1|0.`,
       };
     }
-    if (!next.fields || typeof next.fields !== "object") next.fields = {};
+    if (!next.fields || typeof next.fields !== "object" || Array.isArray(next.fields)) {
+      next.fields = {};
+    }
     next.fields[targetField] = parsedBool;
     return {
       ok: true,
@@ -482,144 +569,22 @@ export function applyConfigSetting(baseConfig, rawKey, rawValue, { unset = false
     return { ok: true, config: next, keyPath: canonicalKey, unset: true };
   }
 
-  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === "") {
+  if (
+    rawValue === undefined ||
+    rawValue === null ||
+    (typeof rawValue === "string" && rawValue.trim() === "")
+  ) {
     return { ok: false, error: `Missing value for "${canonicalKey}".` };
   }
 
-  let parsed;
-  switch (canonicalKey) {
-    case "theme": {
-      const normalized = normalizeThemeName(String(rawValue));
-      if (!normalized) {
-        return {
-          ok: false,
-          error: `Unknown theme "${rawValue}". Available themes: ${listThemeNames().join(", ")}.`,
-        };
-      }
-      parsed = normalized;
-      break;
-    }
-    case "lang": {
-      const v = String(rawValue).trim().toLowerCase();
-      if (v !== "zh" && v !== "en") {
-        return { ok: false, error: `Invalid lang "${rawValue}". Expected zh or en.` };
-      }
-      parsed = v;
-      break;
-    }
-    case "barStyle": {
-      const v = String(rawValue).trim().toLowerCase();
-      if (!VALID_BAR_STYLES.includes(v)) {
-        return {
-          ok: false,
-          error: `Invalid barStyle "${rawValue}". Valid styles: ${VALID_BAR_STYLES.join(", ")}.`,
-        };
-      }
-      parsed = v;
-      break;
-    }
-    case "barWidth": {
-      parsed = parseIntInRange(rawValue, 3, 20);
-      if (parsed === null) {
-        return { ok: false, error: `Invalid barWidth "${rawValue}". Expected integer 3–20.` };
-      }
-      break;
-    }
-    case "colorLevel": {
-      parsed = normalizeColorLevel(String(rawValue));
-      if (!parsed) {
-        return {
-          ok: false,
-          error: `Invalid colorLevel "${rawValue}". Expected auto, truecolor, 256, or none.`,
-        };
-      }
-      break;
-    }
-    case "quotaMode": {
-      const v = String(rawValue).trim().toLowerCase();
-      if (!["dynamic", "active", "all"].includes(v)) {
-        return {
-          ok: false,
-          error: `Invalid quotaMode "${rawValue}". Expected dynamic, active, or all.`,
-        };
-      }
-      parsed = v;
-      break;
-    }
-    case "cacheTtlMode": {
-      const v = String(rawValue).trim().toLowerCase();
-      if (v !== "clock" && v !== "countdown") {
-        return {
-          ok: false,
-          error: `Invalid cacheTtlMode "${rawValue}". Expected clock or countdown.`,
-        };
-      }
-      parsed = v;
-      break;
-    }
-    case "cacheTtlSeconds": {
-      parsed = parseIntInRange(rawValue, 30, 86400);
-      if (parsed === null) {
-        return {
-          ok: false,
-          error: `Invalid cacheTtlSeconds "${rawValue}". Expected integer 30–86400.`,
-        };
-      }
-      break;
-    }
-    case "warnPct":
-    case "contextWarnPct": {
-      parsed = parseFloatInRange(rawValue, 1, 99);
-      if (parsed === null) {
-        return { ok: false, error: `Invalid ${canonicalKey} "${rawValue}". Expected 1–99.` };
-      }
-      break;
-    }
-    case "critPct":
-    case "contextCritPct": {
-      parsed = parseFloatInRange(rawValue, 1, 100);
-      if (parsed === null) {
-        return { ok: false, error: `Invalid ${canonicalKey} "${rawValue}". Expected 1–100.` };
-      }
-      break;
-    }
-    case "ascii":
-    case "compact":
-    case "noColor":
-    case "stableHeight":
-    case "alwaysShow5hReset": {
-      parsed = parseBool(rawValue);
-      if (parsed === null) {
-        return {
-          ok: false,
-          error: `Invalid value "${rawValue}" for ${canonicalKey}. Expected true|false|1|0.`,
-        };
-      }
-      break;
-    }
-    default:
-      return { ok: false, error: `Unsupported key "${canonicalKey}".` };
+  const spec = CONFIG_SCHEMA[canonicalKey];
+  const parsed = spec.parse(rawValue);
+  if (parsed === null) {
+    return { ok: false, error: spec.formatError(rawValue) };
   }
 
   next[canonicalKey] = parsed;
   return { ok: true, config: next, keyPath: canonicalKey, value: parsed, unset: false };
-}
-
-function writeJsonAtomic(filePath, obj) {
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-  try {
-    fs.writeFileSync(tmpPath, `${JSON.stringify(obj, null, 2)}\n`, "utf8");
-    fs.renameSync(tmpPath, filePath);
-  } catch (err) {
-    try {
-      fs.rmSync(tmpPath, { force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
-    throw err;
-  }
 }
 
 export function writeConfigSetting({
@@ -641,38 +606,23 @@ export function writeConfigSetting({
     return { ok: true, configPath: resolvedPath, reset: true, existed, dryRun };
   }
 
-  let existing = {};
-  if (fs.existsSync(resolvedPath)) {
-    try {
-      const raw = fs.readFileSync(resolvedPath, "utf8").trim();
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          return {
-            ok: false,
-            configPath: resolvedPath,
-            error: `Config file ${resolvedPath} must contain a JSON object.`,
-          };
-        }
-        existing = parsed;
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        configPath: resolvedPath,
-        error: `Existing config file ${resolvedPath} is not valid JSON (${err.message}). Fix it manually before running set.`,
-      };
-    }
+  const current = readJsonObject(resolvedPath);
+  if (current.error) {
+    return {
+      ok: false,
+      configPath: resolvedPath,
+      error: `${current.error}. Fix it manually before running set.`,
+    };
   }
 
-  const applied = applyConfigSetting(existing, key, value, { unset });
+  const applied = applyConfigSetting(current.data, key, value, { unset });
   if (!applied.ok) {
     return { ...applied, configPath: resolvedPath };
   }
 
   if (!dryRun) {
     try {
-      writeJsonAtomic(resolvedPath, applied.config);
+      writeJsonAtomic(resolvedPath, applied.config, { pretty: true });
     } catch (err) {
       return {
         ok: false,
