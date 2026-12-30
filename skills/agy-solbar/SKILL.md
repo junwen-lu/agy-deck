@@ -5,12 +5,12 @@ description: Preview, customize, and diagnose the custom agy-solbar statusline p
 
 # agy-solbar
 
-Zero-dependency cross-platform 4-line statusline plugin for Google Antigravity CLI (`agy`) featuring dynamic mode + cumulative tokens + TPS row, 8-cell bracketed shade / configurable & ASCII meters, auto-compaction remaining estimates, multi-bucket quota burn-rate predictions, session transcript stats, 256-color auto-downgrade, and theme/field customization.
+Zero-dependency cross-platform 4-line statusline plugin for Google Antigravity CLI (`agy`) featuring dynamic mode + cumulative tokens + TPS row, 10-cell background-fill sub-cell gauge / configurable & ASCII meters, compaction-aware context deltas, multi-bucket quota burn-rate predictions, session transcript stats, 256-color auto-downgrade, and theme/field customization.
 
 ## Commands
 
 - Interactive setup / uninstall: `node src/index.js init [--dry-run] [--stack] [--global]` / `node src/index.js uninstall [--dry-run]`
-- Preview default demo: `node src/index.js render --demo` (`--demo=fresh`, `--demo=chill`, `--demo=crit`, `--width=150`, `--bar-style=shade`, `--ascii`, `--color-level=256`, `--en`)
+- Preview default demo: `node src/index.js render --demo` (`--demo=fresh`, `--demo=chill`, `--demo=crit`, `--width=160`, `--bar-style=gauge`, `--ascii`, `--color-level=256`, `--en`)
 - Live cache TTL status: `node src/index.js cache-ttl [--cwd=.] [--json]`
 - Auto-refreshing watch panel (30s default): `node src/index.js watch [--interval=30] [--cwd=.] [--cache-only] [--once]`
 - Preview all built-in themes: `node src/index.js themes`

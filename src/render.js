@@ -196,7 +196,17 @@ export function formatCacheTtl(
 }
 
 export const BAR_STYLES = {
+  gauge: {
+    mode: "gauge",
+    filled: "█",
+    elapsed: "░",
+    empty: "░",
+    left: "[",
+    right: "]",
+    elapsedMatchesFill: false,
+  },
   shade: {
+    mode: "glyph",
     filled: "█",
     elapsed: "▒",
     empty: "░",
@@ -204,23 +214,117 @@ export const BAR_STYLES = {
     right: "]",
     elapsedMatchesFill: true,
   },
-  square: { filled: "▪", elapsed: "▪", empty: "▫", left: "", right: "", elapsedMatchesFill: false },
-  parallelogram: { filled: "▰", elapsed: "▰", empty: "▱", left: "", right: "", elapsedMatchesFill: false },
-  line: { filled: "━", elapsed: "━", empty: "─", left: "", right: "", elapsedMatchesFill: false },
-  capsule: { filled: "▄", elapsed: "▄", empty: "▄", left: "", right: "", elapsedMatchesFill: false },
-  block: { filled: "■", elapsed: "■", empty: "□", left: "", right: "", elapsedMatchesFill: false },
-  dot: { filled: "●", elapsed: "●", empty: "·", left: "", right: "", elapsedMatchesFill: false },
+  square: { mode: "glyph", filled: "▪", elapsed: "▪", empty: "▫", left: "", right: "", elapsedMatchesFill: false },
+  parallelogram: { mode: "glyph", filled: "▰", elapsed: "▰", empty: "▱", left: "", right: "", elapsedMatchesFill: false },
+  line: { mode: "glyph", filled: "━", elapsed: "━", empty: "─", left: "", right: "", elapsedMatchesFill: false },
+  capsule: { mode: "glyph", filled: "▄", elapsed: "▄", empty: "▄", left: "", right: "", elapsedMatchesFill: false },
+  block: { mode: "glyph", filled: "■", elapsed: "■", empty: "□", left: "", right: "", elapsedMatchesFill: false },
+  dot: { mode: "glyph", filled: "●", elapsed: "●", empty: "·", left: "", right: "", elapsedMatchesFill: false },
 };
+
+const PARTIAL_BLOCKS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
+
+function renderGaugeBar(pct, width, fillColor, trackColor, glyphs, colorLevel, pacing) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const fillPos = (clamped / 100) * width;
+  const leftBracket = glyphs.left ? style(glyphs.left, { color: trackColor, colorLevel }) : "";
+  const rightBracket = glyphs.right ? style(glyphs.right, { color: trackColor, colorLevel }) : "";
+
+  const hasPacing = Boolean(
+    pacing &&
+      typeof pacing.expectedPct === "number" &&
+      Number.isFinite(pacing.expectedPct) &&
+      pacing.expectedPct > 0 &&
+      pacing.expectedPct < 100
+  );
+  const pacePos = hasPacing ? (pacing.expectedPct / 100) * width : -1;
+  const paceCell = hasPacing ? Math.min(width - 1, Math.max(0, Math.floor(pacePos))) : -1;
+  const isOverPace = hasPacing && clamped > pacing.expectedPct + 2;
+
+  if (colorLevel === "none") {
+    let body = "";
+    for (let i = 0; i < width; i++) {
+      if (i === paceCell) {
+        body += "│";
+        continue;
+      }
+      const cellFill = Math.max(0, Math.min(1, fillPos - i));
+      const eighths = Math.round(cellFill * 8);
+      if (eighths >= 8) body += "█";
+      else if (eighths <= 0) body += "░";
+      else body += PARTIAL_BLOCKS[eighths];
+    }
+    return `${leftBracket}${body}${rightBracket}`;
+  }
+
+  const trackBg = glyphs.trackBg || trackColor;
+  const overFillColor = pacing?.overFillColor || pacing?.overColor || fillColor;
+  const needleColor = isOverPace
+    ? pacing?.overNeedleColor || pacing?.overColor || fillColor
+    : pacing?.needleColor || fillColor;
+  const needleGlyph = isOverPace ? "┃" : "│";
+
+  const runs = [];
+  const pushCell = (text, color, background) => {
+    const prev = runs[runs.length - 1];
+    if (prev && prev.color === color && prev.background === background) {
+      prev.text += text;
+    } else {
+      runs.push({ text, color, background });
+    }
+  };
+
+  for (let i = 0; i < width; i++) {
+    if (i === paceCell) {
+      const cellBg = isOverPace
+        ? fillPos >= paceCell + 0.5
+          ? overFillColor
+          : trackBg
+        : fillPos >= paceCell + 0.75
+          ? fillColor
+          : trackBg;
+      pushCell(needleGlyph, needleColor, cellBg);
+      continue;
+    }
+
+    const cellColor = isOverPace && i > paceCell ? overFillColor : fillColor;
+    const cellFill = Math.max(0, Math.min(1, fillPos - i));
+    const eighths = Math.round(cellFill * 8);
+    if (eighths >= 8) {
+      pushCell(" ", null, cellColor);
+    } else if (eighths <= 0) {
+      pushCell(" ", null, trackBg);
+    } else {
+      pushCell(PARTIAL_BLOCKS[eighths], cellColor, trackBg);
+    }
+  }
+
+  const body = runs
+    .map((run) =>
+      style(run.text, {
+        color: run.color,
+        background: run.background,
+        colorLevel,
+      })
+    )
+    .join("");
+
+  return `${leftBracket}${body}${rightBracket}`;
+}
 
 export function renderBar(
   pct,
   width,
   fillColor,
   trackColor,
-  glyphs = { filled: "█", elapsed: "▒", empty: "░", left: "[", right: "]" },
+  glyphs = { mode: "gauge", filled: "█", elapsed: "▒", empty: "░", left: "[", right: "]" },
   colorLevel = "truecolor",
   pacing = null
 ) {
+  if (glyphs?.mode === "gauge") {
+    return renderGaugeBar(pct, width, fillColor, trackColor, glyphs, colorLevel, pacing);
+  }
+
   const clamped = Math.max(0, Math.min(100, pct));
   const filledCount = Math.round((clamped / 100) * width);
   const emptyCount = Math.max(0, width - filledCount);
@@ -284,9 +388,10 @@ export function renderBar(
 
 function resolveVisualSymbols(config) {
   const ascii = Boolean(config.ascii);
-  const stylePreset = BAR_STYLES[config.barStyle] || BAR_STYLES.shade;
+  const stylePreset = BAR_STYLES[config.barStyle] || BAR_STYLES.gauge;
   const hasCustomFilled = config.barFilled !== DEFAULT_CONFIG.barFilled;
   const hasCustomEmpty = config.barEmpty !== DEFAULT_CONFIG.barEmpty;
+  const barMode = ascii || hasCustomFilled || hasCustomEmpty ? "glyph" : stylePreset.mode || "glyph";
 
   const barFilled = hasCustomFilled
     ? config.barFilled
@@ -308,6 +413,7 @@ function resolveVisualSymbols(config) {
 
   return {
     ascii,
+    barMode,
     barFilled,
     barElapsed,
     barEmpty,
@@ -361,11 +467,13 @@ function fitParts(items, sep, maxWidth) {
 function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compactReset = false }) {
   const isEn = config.lang === "en";
   const glyphs = {
+    mode: symbols.barMode,
     filled: symbols.barFilled,
     elapsed: symbols.barElapsed,
     empty: symbols.barEmpty,
     left: symbols.barLeft,
     right: symbols.barRight,
+    trackBg: theme.barTrackBg,
   };
   const paint = (text, opts = {}) => style(text, { ...opts, colorLevel });
   const sep = paint(symbols.separator, { color: theme.sep });
@@ -377,13 +485,23 @@ function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compact
 
   const label = paint(bucket.displayLabel, { color: theme.label });
   const overColor = isCrit ? theme.crit : isWarn ? theme.crit : theme.warn;
+  const overFillColor = isCrit ? theme.crit : theme.warn;
   const elapsedColor = symbols.barElapsedMatchesFill ? barColor : theme.paceTrack;
+  const needleColor = theme.paceNeedle ?? theme.text;
+  const overNeedleColor = isCrit ? needleColor : theme.paceOverNeedle ?? theme.crit;
   const pacing =
     config.fields.quotaPacing !== false &&
-    (elapsedColor || symbols.barElapsed !== symbols.barEmpty) &&
+    (symbols.barMode === "gauge" || elapsedColor || symbols.barElapsed !== symbols.barEmpty) &&
     typeof bucket.expectedPct === "number" &&
     Number.isFinite(bucket.expectedPct)
-      ? { expectedPct: bucket.expectedPct, elapsedColor, overColor }
+      ? {
+          expectedPct: bucket.expectedPct,
+          elapsedColor,
+          overColor,
+          overFillColor,
+          needleColor,
+          overNeedleColor,
+        }
       : null;
   const bar = renderBar(
     bucket.usedPct,
@@ -630,10 +748,12 @@ function renderRow1(vm, theme, config, { symbols, colorLevel }) {
   const isEn = config.lang === "en";
   const f = config.fields;
   const glyphs = {
+    mode: symbols.barMode,
     filled: symbols.barFilled,
     empty: symbols.barEmpty,
     left: symbols.barLeft,
     right: symbols.barRight,
+    trackBg: theme.barTrackBg,
   };
   const paint = (text, opts = {}) => style(text, { ...opts, colorLevel });
   const sep = paint(symbols.separator, { color: theme.sep });
@@ -667,7 +787,13 @@ function renderRow1(vm, theme, config, { symbols, colorLevel }) {
     parts.push({ text: `${prefix}${usedStyled}${limitStyled}`, dropPriority: 30 });
   }
 
-  if (f.compactRemaining && vm.context.remainingToCompact !== null) {
+  const hideRedundantCompact =
+    Boolean(vm.context.limitIsCompactCeiling) &&
+    f.contextUsage &&
+    vm.context.usedTokens !== null &&
+    (vm.context.usedPct === null || vm.context.usedPct < config.contextWarnPct);
+
+  if (f.compactRemaining && vm.context.remainingToCompact !== null && !hideRedundantCompact) {
     const isTight = vm.context.usedPct !== null && vm.context.usedPct >= config.contextWarnPct;
     const isCrit = vm.context.usedPct !== null && vm.context.usedPct >= config.contextCritPct;
     const valColor = isCrit ? theme.crit : isTight ? theme.warn : theme.text;
@@ -679,10 +805,25 @@ function renderRow1(vm, theme, config, { symbols, colorLevel }) {
     parts.push({ text: `${prefix}${value}`, dropPriority: 40 });
   }
 
-  if (f.lastDelta && vm.context.lastTurnTokenDelta !== null) {
-    const prefix = paint(isEn ? "Last " : "上一轮 ", { color: theme.label });
-    const value = paint(formatSignedTokens(vm.context.lastTurnTokenDelta), { color: theme.text });
-    parts.push({ text: `${prefix}${value}`, dropPriority: 50 });
+  if (f.lastDelta && (vm.context.lastTurnTokenDelta !== null || vm.context.lastTurnCompacted)) {
+    if (vm.context.lastTurnCompacted) {
+      const hasPositiveDelta =
+        typeof vm.context.lastTurnTokenDelta === "number" && vm.context.lastTurnTokenDelta > 0;
+      const labelText = isEn
+        ? "Compacted"
+        : hasPositiveDelta
+          ? "压缩后"
+          : "已压缩";
+      const labelStyled = paint(labelText, { color: theme.accent ?? theme.label });
+      const valueStyled = hasPositiveDelta
+        ? ` ${paint(formatSignedTokens(vm.context.lastTurnTokenDelta), { color: theme.text })}`
+        : "";
+      parts.push({ text: `${labelStyled}${valueStyled}`, dropPriority: 50 });
+    } else {
+      const prefix = paint(isEn ? "Last " : "上一轮 ", { color: theme.label });
+      const value = paint(formatSignedTokens(vm.context.lastTurnTokenDelta), { color: theme.text });
+      parts.push({ text: `${prefix}${value}`, dropPriority: 50 });
+    }
   }
 
   if (f.model && vm.model) {

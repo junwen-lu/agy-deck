@@ -307,7 +307,7 @@ async function main() {
     console.log("");
     console.log("Flags:");
     console.log("  --theme=<name>          solarized-dark | solarized-light | nord | catppuccin | tokyo-night | mono");
-    console.log("  --bar-style=<name>      shade | square | parallelogram | line | capsule | block | dot");
+    console.log("  --bar-style=<name>      gauge | shade | square | parallelogram | line | capsule | block | dot");
     console.log("  --compact               Hide secondary detail fields");
     console.log("  --model / --no-model    Show or hide model name on row 1");
     console.log("  --yolo                  Simulate YOLO (--dangerously-skip-permissions) badge");

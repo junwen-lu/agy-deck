@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { computeUsageCost } from "./pricing.js";
 
-const PARSED_SCHEMA_VERSION = 3;
+const PARSED_SCHEMA_VERSION = 4;
 const CREATED_AT_RE = /"(?:created_at|timestamp)"\s*:\s*"([^"]+)"/;
 
 function parseIsoMs(value) {
@@ -70,14 +70,19 @@ export function parseTranscriptText(text) {
   const turns = [];
   let currentTurn = null;
   let pendingToolPlanner = null;
+  let compactedSincePrevTurn = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
 
-    // Fast pre-filter: only JSON.parse USER_INPUT, PLANNER_RESPONSE, or very first line.
+    // Fast pre-filter: only JSON.parse USER_INPUT, PLANNER_RESPONSE, CHECKPOINT, or very first line.
     const maybeRelevant =
-      i === 0 || line.includes('"USER_INPUT"') || line.includes('"PLANNER_RESPONSE"');
+      i === 0 ||
+      line.includes('"USER_INPUT"') ||
+      line.includes('"PLANNER_RESPONSE"') ||
+      line.includes('"CHECKPOINT"') ||
+      line.includes('"CONTEXT_COMPACTION"');
     if (!maybeRelevant) {
       // Capture completion timestamp of a preceding tool-calling PLANNER_RESPONSE from
       // the first subsequent tool step without JSON.parse-ing large tool outputs.
@@ -109,6 +114,17 @@ export function parseTranscriptText(text) {
       sessionStartMs = ts;
     }
 
+    if (entry.type === "CHECKPOINT" || entry.type === "CONTEXT_COMPACTION") {
+      pendingToolPlanner = null;
+      if (currentTurn) {
+        currentTurn.compacted = true;
+        currentTurn.postCompactStartTokens = null;
+      } else {
+        compactedSincePrevTurn = true;
+      }
+      continue;
+    }
+
     if (entry.type === "USER_INPUT") {
       if (entry.source === "SYSTEM") continue;
       pendingToolPlanner = null;
@@ -120,7 +136,10 @@ export function parseTranscriptText(text) {
         index: turns.length + 1,
         startMs: ts,
         endMs: ts,
+        firstPromptTokens: null,
         endContextTokens: null,
+        compacted: compactedSincePrevTurn,
+        postCompactStartTokens: null,
         measuredOutputTokens: 0,
         measuredModelMs: 0,
         finalCallStartMs: null,
@@ -129,6 +148,7 @@ export function parseTranscriptText(text) {
         usage: emptyUsageTotals(),
         isComplete: false,
       };
+      compactedSincePrevTurn = false;
       turns.push(currentTurn);
       continue;
     }
@@ -170,6 +190,14 @@ export function parseTranscriptText(text) {
           currentTurn.lastPlannerStepIndex = entry.step_index;
         }
         if (promptTotal > 0 || outputTokens > 0) {
+          if (promptTotal > 0) {
+            if (currentTurn.firstPromptTokens === null) {
+              currentTurn.firstPromptTokens = promptTotal;
+            }
+            if (currentTurn.compacted && currentTurn.postCompactStartTokens === null) {
+              currentTurn.postCompactStartTokens = promptTotal;
+            }
+          }
           currentTurn.endContextTokens = promptTotal + outputTokens;
           addUsage(currentTurn.usage, modelName, {
             inputTokens,
@@ -247,6 +275,7 @@ export function resolveTurnMetrics(
       cacheRemainingSec: null,
       cacheExpiresAtMs: null,
       lastTurnTokenDelta: null,
+      lastTurnCompacted: false,
       lastTurnDurationSec: null,
       lastTurnTps: null,
       lastTurnUsage: null,
@@ -290,6 +319,7 @@ export function resolveTurnMetrics(
   }
 
   let lastTurnTokenDelta = null;
+  let lastTurnCompacted = false;
   let lastTurnDurationSec = null;
   let lastTurnTps = null;
   let lastTurnUsage = null;
@@ -302,7 +332,27 @@ export function resolveTurnMetrics(
     completedTurnIndex = target.index;
     if (typeof target.endContextTokens === "number") {
       const prev = completedIdx > 0 ? turns[completedIdx - 1] : null;
-      if (prev && typeof prev.endContextTokens === "number") {
+      const inferredCompaction =
+        !target.compacted &&
+        prev &&
+        typeof prev.endContextTokens === "number" &&
+        prev.endContextTokens > 0 &&
+        typeof target.firstPromptTokens === "number" &&
+        target.firstPromptTokens > 0 &&
+        target.firstPromptTokens < prev.endContextTokens * 0.5 &&
+        target.endContextTokens < prev.endContextTokens;
+
+      if (target.compacted || inferredCompaction) {
+        lastTurnCompacted = true;
+        const baseline =
+          typeof target.postCompactStartTokens === "number"
+            ? target.postCompactStartTokens
+            : typeof target.firstPromptTokens === "number"
+              ? target.firstPromptTokens
+              : null;
+        lastTurnTokenDelta =
+          baseline !== null ? Math.max(0, target.endContextTokens - baseline) : 0;
+      } else if (prev && typeof prev.endContextTokens === "number") {
         lastTurnTokenDelta = target.endContextTokens - prev.endContextTokens;
       } else {
         lastTurnTokenDelta = target.endContextTokens;
@@ -390,6 +440,7 @@ export function resolveTurnMetrics(
     cacheRemainingSec,
     cacheExpiresAtMs,
     lastTurnTokenDelta,
+    lastTurnCompacted,
     lastTurnDurationSec,
     lastTurnTps,
     lastTurnUsage,

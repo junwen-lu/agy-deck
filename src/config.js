@@ -40,8 +40,8 @@ export const DEFAULT_CONFIG = {
   lang: "zh",
   ascii: false,
   colorLevel: "auto", // "auto" | "truecolor" | "256" | "none"
-  barStyle: "shade", // "shade" | "square" | "parallelogram" | "line" | "capsule" | "block" | "dot"
-  barWidth: 8,
+  barStyle: "gauge", // "gauge" | "shade" | "square" | "parallelogram" | "line" | "capsule" | "block" | "dot"
+  barWidth: 10,
   barFilled: "█",
   barEmpty: "░",
   separator: " · ",
@@ -184,7 +184,7 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
     if (fileColorLevel) cfg.colorLevel = fileColorLevel;
     if (
       typeof fileCfg.barStyle === "string" &&
-      ["square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
+      ["gauge", "square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
         fileCfg.barStyle.trim().toLowerCase()
       )
     ) {
@@ -250,7 +250,7 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   if (envColorLevel) cfg.colorLevel = envColorLevel;
   if (
     typeof env.AGY_SOLBAR_BAR_STYLE === "string" &&
-    ["square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
+    ["gauge", "square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
       env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase()
     )
   ) {

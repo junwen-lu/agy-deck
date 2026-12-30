@@ -168,6 +168,9 @@ function resolveContextMetrics(
 
   const displayLimitTokens =
     percentageAlignedToCeiling && compactCeiling !== null ? compactCeiling : limitTokens;
+  const limitIsCompactCeiling = Boolean(
+    percentageAlignedToCeiling && compactCeiling !== null && displayLimitTokens === compactCeiling
+  );
 
   const remainingToCompact =
     compactCeiling !== null &&
@@ -180,6 +183,7 @@ function resolveContextMetrics(
     usedTokens,
     limitTokens,
     displayLimitTokens,
+    limitIsCompactCeiling,
     usedPct,
     compactCeiling,
     observedCeiling,
@@ -531,6 +535,11 @@ export function parsePayload(raw, options = {}) {
       ? rawSession.last_turn_token_delta
       : turnMetrics.lastTurnTokenDelta;
 
+  const lastTurnCompacted =
+    typeof rawSession.last_turn_compacted === "boolean"
+      ? rawSession.last_turn_compacted
+      : Boolean(turnMetrics.lastTurnCompacted);
+
   const lastTurnDurationSec =
     typeof rawSession.last_turn_duration_seconds === "number"
       ? rawSession.last_turn_duration_seconds
@@ -738,10 +747,12 @@ export function parsePayload(raw, options = {}) {
       usedTokens: context.usedTokens,
       limitTokens: context.limitTokens,
       displayLimitTokens: context.displayLimitTokens,
+      limitIsCompactCeiling: context.limitIsCompactCeiling,
       usedPct: context.usedPct,
       compactCeiling: context.compactCeiling,
       remainingToCompact: context.remainingToCompact,
       lastTurnTokenDelta,
+      lastTurnCompacted,
     },
     workspace: {
       dirName,

@@ -17,8 +17,8 @@ A zero-dependency, cross-platform statusline plugin for **Google Antigravity CLI
 
 ```text
 ⏵⏵ bypass permissions on (shift+tab to cycle) · ↑1.2M ↓25k · 128 tok/s
-Context [█████░░░] 58% · Used 231k / 400k · To compact 136k · Last +13k · ✦ Gemini Neon (XHigh)
-Gemini 5h [█▒▒░░░░░] 9%   Gemini weekly [██████▒░] 73% ~12h left · resets 24h   Claude weekly [███████░] 89.5% ~17h left · resets 24h
+Context [█████▊░░░░] 58% · Used 231k / 400k · To compact 136k · Last +13k · ✦ Gemini Neon (XHigh)
+Gemini 5h [▉░░│░░░░░░] 9%   Gemini weekly [███████▎│░] 73% ~12h left · resets 24h   Claude weekly [████████┃░] 89.5% ~17h left · resets 24h
 Session 1h 22m · 22 turns · Cache 99% (exp 15:05) · Last turn 1m 20s · ~$1.45
 ```
 
@@ -35,8 +35,8 @@ Chinese labels (`lang: "zh"`, default) and English labels (`lang: "en"` / `--en`
 ## Highlights
 
 - **Top Mode Row (Shift+Tab, YOLO, Cumulative Tokens & TPS)**: Reflects live `cycle_mode` (`auto` / `plan` / `accept-edits` / `default`) and `--dangerously-skip-permissions` / `always-proceed` status, followed by cumulative session input/output tokens (`↑in ↓out`) and last-turn generation throughput (`tok/s`, excluding tool execution and human wait time). Gracefully degrades on narrow terminals and falls back to Row 3 when `modeRow` is hidden.
-- **Context & Model Row**: 8-cell bracketed progress bar (`[█████░░░]`, 12.5%/cell with configurable width and 7 built-in styles), used/limit tokens, remaining budget before auto-compaction (aligned with `agy` v1.5.30+ `used_percentage` and `AGY_CLI_AUTO_COMPACT_OVERRIDE`), last-turn context delta from `transcript.jsonl`, and provider-tinted model badges (`✦` Gemini / `✻` Claude / `◎` OpenAI + tiered effort highlighting).
-- **Multi-Bucket Quota & Burn-Rate ETA Row**: Displays used percentages across active 5h/weekly quota pools with 8-cell bracketed shade pacing meters (solid `█` for actual spend, same-hue medium shade `▒` for elapsed-but-unused cycle time, dimmed `░` for remaining cycle time; over-pace spend highlights in warning/critical colors, plus 7 built-in `barStyle` presets: `shade`, `square`, `parallelogram`, `line`, `capsule`, `block`, `dot`), dynamically appends secondary provider pools once consumed, and predicts exhaustion time via local consumption slope.
+- **Context & Model Row**: 10-cell background-fill gauge bar with 1/8 sub-cell precision (`▏▎▍▌▋▊▉`, configurable width & 8 built-in styles), used/limit tokens, smart auto-compaction remaining budget (automatically suppresses redundant countdown when `agy` v1.5.30+ already aligns the denominator to the compaction ceiling and re-surfaces it as a warning once `>= 75%`), compaction-aware last-turn delta (`Compacted +71k` after `CHECKPOINT` instead of negative cross-compaction jumps), and provider-tinted model badges (`✦` Gemini / `✻` Claude / `◎` OpenAI + tiered effort highlighting).
+- **Multi-Bucket Quota & Burn-Rate ETA Row**: Displays used percentages across active 5h/weekly quota pools with 10-cell background-fill pacing gauges and a vertical elapsed-time needle (crisp light `│` on the dark track while on/under pace; vivid crimson `┃` + amber excess fill once ahead of pace; plus 8 built-in `barStyle` presets: `gauge`, `shade`, `square`, `parallelogram`, `line`, `capsule`, `block`, `dot`), dynamically appends secondary provider pools once consumed, and predicts exhaustion time via local consumption slope.
 - **Session Metrics Row**: Tracks session duration, turn count, prompt-cache hit rate with **wall-clock expiry time** (`(exp 15:05)` — never goes stale while idle; highlights `(expired)` on refresh after expiry), last-turn duration, and equivalent USD spend (prefers `agy`'s `cost.total_usd` with local list-price fallback).
 - **Universal Terminal & OS Compatibility**:
   - Works natively on **macOS, Linux, and Windows** (Node.js >= 20, zero runtime dependencies);
@@ -157,8 +157,8 @@ Generate a starter config with `node src/index.js config > ~/.config/agy-solbar/
 | :--- | :--- | :--- |
 | `AGY_SOLBAR_LANG` | `en` \| `zh` | Switch label language |
 | `AGY_SOLBAR_THEME` | `solarized-dark` \| `solarized-light` \| `nord` \| `catppuccin` \| `tokyo-night` \| `mono` | Built-in color theme |
-| `AGY_SOLBAR_BAR_STYLE` | `shade` (default) \| `square` \| `parallelogram` \| `line` \| `capsule` \| `block` \| `dot` | Built-in progress bar cell style |
-| `AGY_SOLBAR_BAR_WIDTH` | `3`–`20` (default `8`) | Progress bar cell count |
+| `AGY_SOLBAR_BAR_STYLE` | `gauge` (default) \| `shade` \| `square` \| `parallelogram` \| `line` \| `capsule` \| `block` \| `dot` | Built-in progress bar style |
+| `AGY_SOLBAR_BAR_WIDTH` | `3`–`20` (default `10`) | Progress bar cell count |
 | `AGY_SOLBAR_COLOR_LEVEL` | `auto` \| `truecolor` \| `256` \| `none` | Override ANSI color capability |
 | `AGY_SOLBAR_ASCII` | `1` \| `0` | Pure ASCII symbols fallback |
 | `AGY_SOLBAR_COMPACT` | `1` \| `0` | Hide secondary detail fields |

@@ -22,7 +22,7 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 - `src/state.js` — fail-open local cache for quota burn-rate sampling & turn completion timing
 - `src/quota.js` — active quota group detection, dynamic multi-bucket selection, burn-rate ETA
 - `src/parse.js` — normalizes `agy` stdin JSON payload + demo sample payloads
-- `src/render.js` — 4-line visual layout (dynamic mode + tokens + TPS row, context, quota, session), 8-cell bracketed shade / configurable & ASCII meters, width-aware degradation
+- `src/render.js` — 4-line visual layout (dynamic mode + tokens + TPS row, context, quota, session), 10-cell background-fill sub-cell gauge / configurable & ASCII meters, width-aware degradation
 - `src/live.js` — universal read-only live session resolver for `cache-ttl` and `watch` subcommands
 - `src/setup.js` — interactive `init` / `uninstall` wizard for `agy` `settings.json` (with confirmation, backup, and `--dry-run`)
 - `src/index.js` — cross-platform CLI entrypoint (`init`, `uninstall`, `render --demo`, `cache-ttl`, `watch`, `themes`, `config`, `doctor`, stdin pipe)
