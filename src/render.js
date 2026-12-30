@@ -435,6 +435,25 @@ function renderModeRow(vm, theme, config, { symbols, colorLevel }) {
   return shortText;
 }
 
+const EFFORT_ZH_MAP = {
+  xhigh: "极高",
+  max: "最高",
+  ultra: "超高",
+  high: "高",
+  medium: "中",
+  med: "中",
+  low: "低",
+  min: "极低",
+  minimal: "极低",
+};
+
+export function formatEffortLabel(effort, lang = "zh") {
+  if (typeof effort !== "string" || !effort.trim()) return "";
+  const trimmed = effort.trim();
+  if (lang === "en") return trimmed;
+  return EFFORT_ZH_MAP[trimmed.toLowerCase()] || trimmed;
+}
+
 const PROVIDER_ICONS = {
   gemini: "✦",
   claude: "✻",
@@ -453,9 +472,11 @@ function renderModelSegment(vm, theme, config, { symbols, colorLevel }) {
 
   const paint = (text, opts = {}) => style(text, { ...opts, colorLevel });
   const allowBold = colorLevel !== "none";
+  const effortLabel = formatEffortLabel(info.effort, config.lang);
   const useBadge = config.fields.modelBadge !== false;
   if (!useBadge) {
-    return paint(info.fullName, { color: theme.model });
+    const plainName = effortLabel ? `${info.baseName} (${effortLabel})` : info.fullName;
+    return paint(plainName, { color: theme.model });
   }
 
   const providerColorMap = {
@@ -470,7 +491,7 @@ function renderModelSegment(vm, theme, config, { symbols, colorLevel }) {
     ? `${paint(icon, { color, isBold: allowBold })} ${paint(info.baseName, { color })}`
     : paint(info.baseName, { color });
 
-  if (!info.effort) {
+  if (!effortLabel) {
     return nameStyled;
   }
 
@@ -484,7 +505,7 @@ function renderModelSegment(vm, theme, config, { symbols, colorLevel }) {
 
   const badgeFg = effortFgMap[tier] ?? theme.model;
   const badgeBold = allowBold && (tier === "xhigh" || tier === "high");
-  const effortStyled = paint(`(${info.effort})`, { color: badgeFg, isBold: badgeBold });
+  const effortStyled = paint(`(${effortLabel})`, { color: badgeFg, isBold: badgeBold });
   return `${nameStyled} ${effortStyled}`;
 }
 

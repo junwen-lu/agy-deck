@@ -17,7 +17,7 @@
 
 ```text
 ⏵⏵ bypass permissions on (shift+tab to cycle) · ↑1.2M ↓25k · 128 tok/s
-上下文 ▰▰▰▱▱ 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (XHigh)
+上下文 ▰▰▰▱▱ 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (极高)
 Gemini 5小时 ▱▱▱▱▱ 9%   Gemini 本周 ▰▰▰▰▱ 73% 约12小时后用完 · 24小时后重置   Claude 本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 24小时后重置
 会话 1小时22分 · 22轮对话 · 缓存命中 99% (15:05过期) · 上一轮 1分20秒 · ~$1.45
 ```
@@ -33,7 +33,7 @@ Gemini 5小时 ▱▱▱▱▱ 9%   Gemini 本周 ▰▰▰▰▱ 73% 约12小�
 ### 核心能力
 
 - **顶部模式行（联动 Shift + Tab、YOLO、累计 Token 与实时 TPS）**：实时响应 `agy` 的 `cycle_mode`（`auto` / `plan` / `accept-edits` / `default`）与 `--dangerously-skip-permissions` / `always-proceed` 状态，切换显示 `⏵⏵ bypass permissions on`、`⏸ plan mode on`、`⏵⏵ accept edits on`、`⏵⏵ auto mode on`、`▸ default mode`，并在右侧紧跟会话累计输入/输出 Token（`↑入 ↓出`）与上一轮生成速度（`tok/s`，自动剔除工具执行和人工等待耗时；窄屏优先精简提示语，若隐藏模式行则自动回退到第 3 行）。
-- **上下文与模型行**：5 格斜块进度条（`▰`/`▱`）、已用/上限 token、自动推算距自动压缩余量（兼容 `agy` v1.5.30+ 对齐后的 `used_percentage` 与 `AGY_CLI_AUTO_COMPACT_OVERRIDE`）、基于 `transcript.jsonl` 计算的上一轮上下文增量，以及带厂商图标/品牌色与独立高亮推理档位的模型显示（Gemini `✦` 蓝 / Claude `✻` 暖橙 / GPT `◎` 青绿 + `(XHigh)`/`(High)`/`(Medium)`/`(Low)` 分级着色）。
+- **上下文与模型行**：5 格斜块进度条（`▰`/`▱`）、已用/上限 token、自动推算距自动压缩余量（兼容 `agy` v1.5.30+ 对齐后的 `used_percentage` 与 `AGY_CLI_AUTO_COMPACT_OVERRIDE`）、基于 `transcript.jsonl` 计算的上一轮上下文增量，以及带厂商图标/品牌色与独立高亮推理档位的模型显示（Gemini `✦` 蓝 / Claude `✻` 暖橙 / GPT `◎` 青绿 + `(极高)`/`(高)`/`(中)`/`(低)` 分级着色，英文模式自动显示 `(XHigh)`/`(High)`/`(Medium)`/`(Low)`）。
 - **多桶额度与耗尽预测行**：统一按「已用百分比」展示；主额度自带当前模型组前缀（如 `Gemini 5小时`/`Gemini 本周`、`Claude 5小时`/`Claude 本周`），另一组有消耗时动态追加第 3 段；通过本地采样斜率 + 窗口均速兜底预测「约 X 后用完」，仅在预计早于重置耗尽时高亮提示。
 - **会话统计行**：基于 `transcript.jsonl`（带 `mtime + size` 缓存）和 `agent_state` 转换，实时统计会话时长、对话轮次、缓存命中率与**绝对过期时刻**（如 `(15:05过期)`，静置多久都不会出现倒计时卡死假信息；事件刷新时若已过期自动标黄提示 `(已过期)`）、上一轮耗时与会话累计等值费用（`~$x.xx`，优先兼容 `agy` 上报的 `cost.total_usd`）。
 - **一键安装与卸载向导**：内置 `init` / `uninstall` 子命令，支持 `--dry-run` 预览、写入前自动备份原 `settings.json` 并经确认后更新。

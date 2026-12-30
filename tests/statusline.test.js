@@ -18,6 +18,7 @@ import { detectActiveQuotaGroup, resolveQuotas } from "../src/quota.js";
 import {
   formatCacheTtl,
   formatCountdown,
+  formatEffortLabel,
   formatQuotaPct,
   formatSessionDuration,
   formatSignedTokens,
@@ -93,7 +94,7 @@ test("renderStatusline reproduces Solarized Dark layout with dynamic mode row an
   assert.equal(plain0, "⏵⏵ auto mode on (shift+tab to cycle) · ↑1.2M ↓25k · 128 tok/s");
   assert.equal(
     plain1,
-    "上下文 ▰▰▰▱▱ 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (XHigh)"
+    "上下文 ▰▰▰▱▱ 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (极高)"
   );
   assert.equal(
     plain2,
@@ -354,7 +355,7 @@ test("parsePayload infers exact auto-compaction ceiling from agy total_input_tok
     const renderedLive = stripAnsi(renderStatusline(liveVm).split("\n")[1]);
     assert.equal(
       renderedLive,
-      "上下文 ▰▰▱▱▱ 48% · 已用 247k / 512k · 距自动压缩 265k · ✦ Gemini Neon (XHigh)"
+      "上下文 ▰▰▱▱▱ 48% · 已用 247k / 512k · 距自动压缩 265k · ✦ Gemini Neon (极高)"
     );
 
     // Subsequent fresh Turn-0 session for the same model immediately displays / 512k from cache
@@ -375,7 +376,7 @@ test("parsePayload infers exact auto-compaction ceiling from agy total_input_tok
     assert.equal(turn0Vm.context.remainingToCompact, null);
     assert.equal(
       stripAnsi(renderStatusline(turn0Vm).split("\n")[1]),
-      "上下文 ▱▱▱▱▱ 0% · 已用 0 / 512k · ✦ Gemini Neon (XHigh)"
+      "上下文 ▱▱▱▱▱ 0% · 已用 0 / 512k · ✦ Gemini Neon (极高)"
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -525,7 +526,7 @@ test("cold-start fresh session shows 0 / limit usage, stable 3rd row, and distin
   const lines = defaultOut.split("\n");
   assert.equal(lines.length, 4);
   assert.equal(stripAnsi(lines[0]), "⏵⏵ auto mode on (shift+tab to cycle)");
-  assert.equal(stripAnsi(lines[1]), "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (XHigh)");
+  assert.equal(stripAnsi(lines[1]), "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
   assert.equal(stripAnsi(lines[2]), "Gemini 5小时 ▱▱▱▱▱ 2%   Gemini 本周 ▰▱▱▱▱ 11% · 3天21小时后重置");
   assert.equal(stripAnsi(lines[3]), "新会话 · 0轮对话");
 
@@ -639,7 +640,7 @@ test("YOLO mode detection and Row 1 trailing red badge work across payload, ance
   assert.equal(stripAnsi(outLines[0]), "⏵⏵ bypass permissions on (shift+tab to cycle)");
   assert.match(outLines[0], /^\x1b\[1;38;2;255;85;85m⏵⏵ bypass permissions on\x1b\[0m/);
   assert.match(outLines[0], /\x1b\[38;2;143;159;160m \(shift\+tab to cycle\)\x1b\[0m$/);
-  assert.equal(stripAnsi(outLines[1]), "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (XHigh)");
+  assert.equal(stripAnsi(outLines[1]), "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
   assert.equal(stripAnsi(outLines[2]), "Gemini 5小时 ▱▱▱▱▱ 2%   Gemini 本周 ▰▱▱▱▱ 11% · 3天21小时后重置");
   assert.equal(stripAnsi(outLines[3]), "新会话 · 0轮对话");
 
@@ -759,7 +760,7 @@ test("YOLO mode detection and Row 1 trailing red badge work across payload, ance
     .split("\n")
     .map(stripAnsi);
   assert.equal(hiddenLines.length, 3);
-  assert.equal(hiddenLines[0], "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (XHigh)");
+  assert.equal(hiddenLines[0], "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
 
   const hiddenModeWithTpsLines = renderStatusline(
     parsePayload(yoloWithTps, { config: hideModeCfg, env: {} }),
@@ -1087,26 +1088,39 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
     provider: "other",
   });
 
-  // Solarized Dark ANSI styling: Gemini blue icon + bold lavender (XHigh)
+  // Localized effort labels (Chinese vs English)
+  assert.equal(formatEffortLabel("XHigh", "zh"), "极高");
+  assert.equal(formatEffortLabel("Max", "zh"), "最高");
+  assert.equal(formatEffortLabel("Ultra", "zh"), "超高");
+  assert.equal(formatEffortLabel("High", "zh"), "高");
+  assert.equal(formatEffortLabel("Medium", "zh"), "中");
+  assert.equal(formatEffortLabel("Med", "zh"), "中");
+  assert.equal(formatEffortLabel("Low", "zh"), "低");
+  assert.equal(formatEffortLabel("Min", "zh"), "极低");
+  assert.equal(formatEffortLabel("XHigh", "en"), "XHigh");
+  assert.equal(formatEffortLabel("High", "en"), "High");
+  assert.equal(formatEffortLabel("Medium", "en"), "Medium");
+
+  // Solarized Dark ANSI styling: Gemini blue icon + bold lavender (极高)
   const geminiSample = samplePayload("fresh");
   geminiSample.terminal_width = 140;
   const geminiLine1 = renderStatusline(parsePayload(geminiSample), { env: {} }).split("\n")[1];
   assert.match(geminiLine1, /\x1b\[1;38;2;78;168;255m✦\x1b\[0m \x1b\[38;2;78;168;255mGemini Neon\x1b\[0m/);
-  assert.match(geminiLine1, /\x1b\[1;38;2;208;179;255m\(XHigh\)\x1b\[0m/);
+  assert.match(geminiLine1, /\x1b\[1;38;2;208;179;255m\(极高\)\x1b\[0m/);
 
-  // Claude demo renders terracotta starburst + bold teal (High) + Claude5小时/Claude本周/Gemini本周
+  // Claude demo renders terracotta starburst + bold teal (高) + Claude5小时/Claude本周/Gemini本周
   const claudeSample = samplePayload("claude");
   claudeSample.terminal_width = 140;
   const claudeOut = renderStatusline(parsePayload(claudeSample), { env: {} });
   const claudeLines = claudeOut.split("\n");
   assert.match(claudeLines[1], /\x1b\[1;38;2;224;130;86m✻\x1b\[0m \x1b\[38;2;224;130;86mClaude Opus 5\.5\x1b\[0m/);
-  assert.match(claudeLines[1], /\x1b\[1;38;2;114;214;204m\(High\)\x1b\[0m/);
+  assert.match(claudeLines[1], /\x1b\[1;38;2;114;214;204m\(高\)\x1b\[0m/);
   assert.equal(
     stripAnsi(claudeLines[2]),
     "Claude 5小时 ▱▱▱▱▱ 6%   Claude 本周 ▰▱▱▱▱ 14% · 5天8小时后重置   Gemini 本周 ▰▱▱▱▱ 12% · 3天20小时后重置"
   );
 
-  // OpenAI model renders teal bullseye + calm (Medium)
+  // OpenAI model renders teal bullseye + calm (中)
   const gptOut = renderStatusline(
     parsePayload({
       model: { id: "gpt-5-codex", display_name: "GPT-5 Codex (Medium)", quota_bucket: "3p-weekly" },
@@ -1118,7 +1132,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   );
   const gptLines = gptOut.split("\n");
   assert.match(gptLines[1], /\x1b\[1;38;2;46;196;182m◎\x1b\[0m \x1b\[38;2;46;196;182mGPT-5 Codex\x1b\[0m/);
-  assert.match(gptLines[1], /\x1b\[38;2;168;189;194m\(Medium\)\x1b\[0m/);
+  assert.match(gptLines[1], /\x1b\[38;2;168;189;194m\(中\)\x1b\[0m/);
   assert.match(stripAnsi(gptLines[2]), /^GPT 5小时 .*GPT 本周 /);
 
   // Mono / --no-color renders clean parenthesized effort with zero ANSI escape sequences
@@ -1131,7 +1145,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
     config: monoCfg,
   });
   assert.equal(monoOut, stripAnsi(monoOut));
-  assert.match(monoOut.split("\n")[1], /✻ Claude Opus 5\.5 \(High\)$/);
+  assert.match(monoOut.split("\n")[1], /✻ Claude Opus 5\.5 \(高\)$/);
 
   // AGY_SOLBAR_HIDE=model_badge,quota_prefix restores plain model text and generic quota labels
   const plainCfg = loadConfig({
@@ -1143,18 +1157,22 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   })
     .split("\n")
     .map(stripAnsi);
-  assert.equal(plainLines[1], "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · Gemini Neon (XHigh)");
+  assert.equal(plainLines[1], "上下文 ▱▱▱▱▱ 0% · 已用 0 / 1M · Gemini Neon (极高)");
   assert.equal(plainLines[2], "5小时额度 ▱▱▱▱▱ 2%   本周额度 ▰▱▱▱▱ 11% · 3天21小时后重置");
 
-  // English mode prefixes primary quotas cleanly ("Claude 5h", "Claude weekly", "Gemini weekly")
+  // English mode keeps English effort labels ("(High)") and prefixes primary quotas cleanly
   const enCfg = loadConfig({
     configPath: "/nonexistent/agy-solbar-test.json",
     env: {},
     overrides: { lang: "en" },
   });
-  const enClaudeRow2 = stripAnsi(
-    renderStatusline(parsePayload(claudeSample, { config: enCfg }), { config: enCfg }).split("\n")[2]
-  );
+  const enClaudeLines = renderStatusline(parsePayload(claudeSample, { config: enCfg }), {
+    config: enCfg,
+  })
+    .split("\n")
+    .map(stripAnsi);
+  assert.match(enClaudeLines[1], /✻ Claude Opus 5\.5 \(High\)$/);
+  const enClaudeRow2 = enClaudeLines[2];
   assert.equal(
     enClaudeRow2,
     "Claude 5h ▱▱▱▱▱ 6%   Claude weekly ▰▱▱▱▱ 14% · resets 5d 8h   Gemini weekly ▰▱▱▱▱ 12% · resets 3d 20h"
