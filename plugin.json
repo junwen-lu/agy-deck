@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-solbar",
+  "displayName": "agy-solbar",
+  "version": "0.1.0",
+  "description": "Zero-dependency cross-platform statusline plugin for Google Antigravity CLI (agy).",
+  "author": {
+    "name": "junwen-lu",
+    "url": "https://github.com/junwen-lu"
+  },
+  "homepage": "https://github.com/junwen-lu/agy-solbar",
+  "repository": "https://github.com/junwen-lu/agy-solbar",
+  "keywords": [
+    "antigravity",
+    "agy",
+    "statusline",
+    "terminal",
+    "solarized"
+  ]
+}

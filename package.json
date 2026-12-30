@@ -1,0 +1,51 @@
+{
+  "name": "agy-solbar",
+  "version": "0.1.0",
+  "description": "Zero-dependency cross-platform statusline plugin for Google Antigravity CLI (agy)",
+  "author": "junwen-lu <https://github.com/junwen-lu>",
+  "homepage": "https://github.com/junwen-lu/agy-solbar#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/junwen-lu/agy-solbar.git"
+  },
+  "bugs": {
+    "url": "https://github.com/junwen-lu/agy-solbar/issues"
+  },
+  "type": "module",
+  "main": "src/render.js",
+  "bin": {
+    "agy-solbar": "src/index.js"
+  },
+  "files": [
+    "bin/statusline.sh",
+    "src/",
+    "skills/",
+    "plugin.json",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "antigravity",
+    "agy",
+    "statusline",
+    "cli",
+    "terminal",
+    "solarized"
+  ],
+  "scripts": {
+    "demo": "node src/index.js render --demo",
+    "demo:fresh": "node src/index.js render --demo=fresh",
+    "demo:chill": "node src/index.js render --demo=chill",
+    "demo:crit": "node src/index.js render --demo=crit",
+    "cache-ttl": "node src/index.js cache-ttl",
+    "watch": "node src/index.js watch",
+    "themes": "node src/index.js themes",
+    "doctor": "node src/index.js doctor",
+    "test": "node --test tests/statusline.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

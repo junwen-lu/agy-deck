@@ -1,0 +1,204 @@
+# agy-solbar
+
+English | [简体中文](./README.zh-CN.md)
+
+[![CI](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml/badge.svg)](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml)
+[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
+A zero-dependency, cross-platform statusline plugin for **Google Antigravity CLI (`agy`)**. Built in pure Node.js ESM for macOS, Linux, and Windows, featuring a compact 4-line layout, Solarized Dark default palette, 256-color auto-downgrade, and pure ASCII fallback.
+
+## Preview
+
+![agy-solbar preview](./assets/preview-en.png)
+
+<details>
+<summary>Plain-text output</summary>
+
+```text
+⏵⏵ bypass permissions on (shift+tab to cycle) · ↑1.2M ↓25k · 128 tok/s
+Context ▰▰▰▱▱ 58% · Used 231k / 400k · To compact 136k · Last +13k · ✦ Gemini Neon (XHigh)
+Gemini 5h ▱▱▱▱▱ 9%   Gemini weekly ▰▰▰▰▱ 73% ~12h left · resets 24h   Claude weekly ▰▰▰▰▱ 89.5% ~17h left · resets 24h
+Session 1h 22m · 22 turns · Cache 99% (exp 15:05) · Last turn 1m 20s · ~$1.45
+```
+
+</details>
+
+Chinese labels (`lang: "zh"`, default) and English labels (`lang: "en"` / `--en`) are both built in. See [简体中文 README](./README.zh-CN.md) for the Chinese preview.
+
+## Built-in Themes
+
+6 curated palettes (`solarized-dark`, `tokyo-night`, `catppuccin`, `nord`, `solarized-light`, plus `mono` for colorless terminals):
+
+![agy-solbar built-in themes](./assets/themes.png)
+
+## Highlights
+
+- **Top Mode Row (Shift+Tab, YOLO, Cumulative Tokens & TPS)**: Reflects live `cycle_mode` (`auto` / `plan` / `accept-edits` / `default`) and `--dangerously-skip-permissions` / `always-proceed` status, followed by cumulative session input/output tokens (`↑in ↓out`) and last-turn generation throughput (`tok/s`, excluding tool execution and human wait time). Gracefully degrades on narrow terminals and falls back to Row 3 when `modeRow` is hidden.
+- **Context & Model Row**: 5-cell parallelogram progress bar (`▰`/`▱`), used/limit tokens, remaining budget before auto-compaction (aligned with `agy` v1.5.30+ `used_percentage` and `AGY_CLI_AUTO_COMPACT_OVERRIDE`), last-turn context delta from `transcript.jsonl`, and provider-tinted model badges (`✦` Gemini / `✻` Claude / `◎` OpenAI + tiered effort highlighting).
+- **Multi-Bucket Quota & Burn-Rate ETA Row**: Displays used percentages across active 5h/weekly quota pools and dynamically appends secondary provider pools once consumed. Predicts exhaustion time via local consumption slope (with window-average fallback) and highlights only when projected to run out before reset.
+- **Session Metrics Row**: Tracks session duration, turn count, prompt-cache hit rate with **wall-clock expiry time** (`(exp 15:05)` — never goes stale while idle; highlights `(expired)` on refresh after expiry), last-turn duration, and equivalent USD spend (prefers `agy`'s `cost.total_usd` with local list-price fallback).
+- **Universal Terminal & OS Compatibility**:
+  - Works natively on **macOS, Linux, and Windows** (Node.js >= 20, zero runtime dependencies);
+  - Auto-detects `COLORTERM` / `TERM_PROGRAM` / `TERM` and downgrades smoothly to **256-color** in terminals without 24-bit color (such as macOS `Terminal.app` or unconfigured SSH/`tmux`);
+  - Supports `--ascii` / `AGY_SOLBAR_ASCII=1` for pure ASCII glyphs on limited fonts;
+  - Width-aware priority degradation prevents line wrapping on narrow terminals.
+- **Built-in Live Watch & Setup Wizard**: Includes `init` / `uninstall` (safe backup + confirmation) for wiring into `~/.gemini/antigravity-cli/settings.json`, plus `watch` and `cache-ttl` for live ticking countdowns in any split pane or external status bar.
+
+## Quick Start
+
+Requires **Node.js >= 20**.
+
+### Option 1: Clone & run the interactive setup wizard (Recommended)
+
+```bash
+git clone https://github.com/junwen-lu/agy-solbar.git
+cd agy-solbar
+node src/index.js init --en
+```
+
+The wizard previews the exact `statusLine` block, backs up your existing `~/.gemini/antigravity-cli/settings.json` to `settings.json.agy-solbar.bak`, and writes a cross-platform `node <path>/src/index.js` entry only after confirmation.
+
+Useful flags:
+- `node src/index.js init --dry-run --en` — preview without modifying files
+- `node src/index.js init --stack --en` — keep `agy`'s built-in top bar (`stack_with_default: true`, `padding: 1`)
+- `node src/index.js uninstall --en` — cleanly remove `statusLine` (with backup)
+
+### Option 2: Global install
+
+```bash
+git clone https://github.com/junwen-lu/agy-solbar.git
+cd agy-solbar
+npm install -g .
+agy-solbar init --global --en
+```
+
+### Option 3: Manual configuration
+
+Add `statusLine` to `~/.gemini/antigravity-cli/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node /path/to/agy-solbar/src/index.js",
+    "enabled": true
+  }
+}
+```
+
+> On Unix (macOS / Linux), you can also point `command` to `"/path/to/agy-solbar/bin/statusline.sh"` (a POSIX `sh` wrapper that respects `PATH` first and falls back to common Node install paths).
+
+## CLI Commands
+
+```bash
+npm run demo                           # Rich 4-line showcase
+npm run demo:fresh                     # Cold-start turn 0 showcase
+npm run demo:chill                     # Low usage showcase
+npm run demo:crit                      # High-watermark warning showcase
+npm run themes                         # Preview all 6 built-in themes
+npm run doctor                         # Inspect runtime, color level, config, state cache & render time
+npm test                               # Run node:test suite
+
+# Preview flags
+node src/index.js render --demo --en --width=140
+node src/index.js render --demo --theme=tokyo-night
+node src/index.js render --demo --ascii --en
+node src/index.js render --demo --color-level=256
+node src/index.js render --demo --yolo
+node src/index.js render --demo --compact
+node src/index.js render --demo --workspace
+
+# Live cache TTL & periodic watch panel (works in any terminal)
+node src/index.js watch --interval=30 --en
+node src/index.js watch --interval=30 --cache-only --en
+node src/index.js cache-ttl --cwd=. --en
+node src/index.js cache-ttl --cwd=. --json
+node src/index.js config               # Dump effective merged JSON config
+```
+
+### Why the main statusline shows wall-clock cache expiry
+
+`agy`'s `statusLine.command` is strictly event-driven (triggered on state changes, keystrokes, or model responses) and currently has no native polling interval. Showing a relative countdown like `~5m left` in the main statusline freezes while idle and becomes misleading after a minute.
+
+`agy-solbar` solves this cleanly across all terminals without intrusive hacks:
+1. **Inside `agy`'s statusline**: displays an immutable wall-clock timestamp `(exp 15:05)` / `(15:05过期)` so you can compare against your system clock with zero error even after sitting idle; when a later refresh occurs past expiry, it switches to `(expired)` in amber.
+2. **When you want a live ticking countdown**: run `agy-solbar watch --interval=30` in a side split, or plug `agy-solbar cache-ttl --cwd=<dir> [--json]` into `tmux`, `Zellij`, `WezTerm`, `iTerm2`, `SketchyBar`, or `Waybar`.
+
+## Configuration
+
+Settings load from `~/.config/agy-solbar/config.json` (or `AGY_SOLBAR_CONFIG`) and can be overridden by environment variables.
+
+Generate a starter config with `node src/index.js config > ~/.config/agy-solbar/config.json`:
+
+```json
+{
+  "theme": "solarized-dark",
+  "lang": "en",
+  "ascii": false,
+  "colorLevel": "auto",
+  "quotaMode": "dynamic",
+  "cacheTtlMode": "clock",
+  "stableHeight": true,
+  "compact": false,
+  "fields": {
+    "model": true,
+    "compactRemaining": true,
+    "lastDelta": true,
+    "cacheHit": true,
+    "workspace": false,
+    "agentStatus": false
+  }
+}
+```
+
+### Environment Variables
+
+| Variable | Values / Example | Purpose |
+| :--- | :--- | :--- |
+| `AGY_SOLBAR_LANG` | `en` \| `zh` | Switch label language |
+| `AGY_SOLBAR_THEME` | `solarized-dark` \| `solarized-light` \| `nord` \| `catppuccin` \| `tokyo-night` \| `mono` | Built-in color theme |
+| `AGY_SOLBAR_COLOR_LEVEL` | `auto` \| `truecolor` \| `256` \| `none` | Override ANSI color capability |
+| `AGY_SOLBAR_ASCII` | `1` \| `0` | Pure ASCII symbols fallback |
+| `AGY_SOLBAR_COMPACT` | `1` \| `0` | Hide secondary detail fields |
+| `AGY_SOLBAR_QUOTA_MODE` | `dynamic` \| `active` \| `all` | Multi-bucket quota visibility strategy |
+| `AGY_SOLBAR_STABLE_HEIGHT` | `1` \| `0` | Keep steady row count on turn 0 |
+| `AGY_SOLBAR_YOLO` | `1` \| `0` | Force YOLO badge on/off |
+| `AGY_SOLBAR_CACHE_TTL_SECONDS` | `300` (default), `3600` | Sliding prompt-cache TTL in seconds |
+| `AGY_SOLBAR_CACHE_TTL_MODE` | `clock` \| `countdown` | Main statusline cache expiry style |
+| `AGY_SOLBAR_HIDE` | Comma-separated keys | Hide fields (`mode,model,model_badge,quota_prefix,yolo,compact_remaining,last_delta,cache_hit,cache_ttl,last_duration,tokens,tps,cost,line3`) |
+| `AGY_SOLBAR_SHOW_WORKSPACE` | `1` \| `0` | Show workspace directory & git branch |
+| `AGY_SOLBAR_SHOW_AGENT_STATUS` | `1` \| `0` | Show confirmation/subagent/task indicators |
+| `AGY_SOLBAR_CONFIG` / `AGY_SOLBAR_STATE_DIR` | File / directory path | Custom config or cache location |
+| `NO_COLOR` / `AGY_SOLBAR_NO_COLOR` | `1` | Disable all ANSI escape codes |
+
+## Project Structure
+
+```text
+agy-solbar/
+├── LICENSE                    # MIT license
+├── plugin.json                # Antigravity plugin manifest
+├── package.json               # Zero-dependency Node ESM manifest
+├── bin/
+│   └── statusline.sh          # Optional POSIX sh wrapper for Unix
+├── skills/agy-solbar/         # Bundled Antigravity skill
+├── src/
+│   ├── index.js               # Cross-platform CLI entrypoint
+│   ├── setup.js               # Safe interactive init / uninstall wizard
+│   ├── ansi.js                # Truecolor / 256-color downgrade & CJK width math
+│   ├── config.js              # Config file & AGY_SOLBAR_* env loader
+│   ├── theme.js               # 6 curated terminal themes
+│   ├── pricing.js             # List-price table & USD cost estimator
+│   ├── transcript.js          # mtime-cached transcript.jsonl analyzer
+│   ├── state.js               # Local burn-rate & turn-timing cache
+│   ├── quota.js               # Active quota group detection & ETA engine
+│   ├── parse.js               # agy stdin JSON normalizer & demo fixtures
+│   ├── render.js              # 4-line layout, meters & narrow-width degradation
+│   └── live.js                # Read-only session resolver for cache-ttl / watch
+└── tests/
+    └── statusline.test.js     # node:test verification suite
+```
+
+## License
+
+[MIT](./LICENSE)

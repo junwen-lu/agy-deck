@@ -1,0 +1,202 @@
+# agy-solbar
+
+[English](./README.md) | 简体中文
+
+[![CI](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml/badge.svg)](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml)
+[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
+自研 Google Antigravity CLI (`agy`) 状态栏插件，纯 Node.js ESM 零运行时依赖，跨平台支持 macOS / Linux / Windows，默认采用 Solarized Dark 配色、5 格斜块进度条与高密度 4 行中文排版（支持英文、256 色自动降级与纯 ASCII 符号模式）。
+
+## 效果预览
+
+![agy-solbar 中文预览](./assets/preview-zh.png)
+
+<details>
+<summary>纯文本预览</summary>
+
+```text
+⏵⏵ bypass permissions on (shift+tab to cycle) · ↑1.2M ↓25k · 128 tok/s
+上下文 ▰▰▰▱▱ 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (XHigh)
+Gemini 5小时 ▱▱▱▱▱ 9%   Gemini 本周 ▰▰▰▰▱ 73% 约12小时后用完 · 24小时后重置   Claude 本周 ▰▰▰▰▱ 89.5% 约17小时后用完 · 24小时后重置
+会话 1小时22分 · 22轮对话 · 缓存命中 99% (15:05过期) · 上一轮 1分20秒 · ~$1.45
+```
+
+</details>
+
+## 内置主题
+
+内置 6 套配色（`solarized-dark`、`tokyo-night`、`catppuccin`、`nord`、`solarized-light`，以及无色模式 `mono`）：
+
+![agy-solbar 内置主题对比](./assets/themes.png)
+
+### 核心能力
+
+- **顶部模式行（联动 Shift + Tab、YOLO、累计 Token 与实时 TPS）**：实时响应 `agy` 的 `cycle_mode`（`auto` / `plan` / `accept-edits` / `default`）与 `--dangerously-skip-permissions` / `always-proceed` 状态，切换显示 `⏵⏵ bypass permissions on`、`⏸ plan mode on`、`⏵⏵ accept edits on`、`⏵⏵ auto mode on`、`▸ default mode`，并在右侧紧跟会话累计输入/输出 Token（`↑入 ↓出`）与上一轮生成速度（`tok/s`，自动剔除工具执行和人工等待耗时；窄屏优先精简提示语，若隐藏模式行则自动回退到第 3 行）。
+- **上下文与模型行**：5 格斜块进度条（`▰`/`▱`）、已用/上限 token、自动推算距自动压缩余量（兼容 `agy` v1.5.30+ 对齐后的 `used_percentage` 与 `AGY_CLI_AUTO_COMPACT_OVERRIDE`）、基于 `transcript.jsonl` 计算的上一轮上下文增量，以及带厂商图标/品牌色与独立高亮推理档位的模型显示（Gemini `✦` 蓝 / Claude `✻` 暖橙 / GPT `◎` 青绿 + `(XHigh)`/`(High)`/`(Medium)`/`(Low)` 分级着色）。
+- **多桶额度与耗尽预测行**：统一按「已用百分比」展示；主额度自带当前模型组前缀（如 `Gemini 5小时`/`Gemini 本周`、`Claude 5小时`/`Claude 本周`），另一组有消耗时动态追加第 3 段；通过本地采样斜率 + 窗口均速兜底预测「约 X 后用完」，仅在预计早于重置耗尽时高亮提示。
+- **会话统计行**：基于 `transcript.jsonl`（带 `mtime + size` 缓存）和 `agent_state` 转换，实时统计会话时长、对话轮次、缓存命中率与**绝对过期时刻**（如 `(15:05过期)`，静置多久都不会出现倒计时卡死假信息；事件刷新时若已过期自动标黄提示 `(已过期)`）、上一轮耗时与会话累计等值费用（`~$x.xx`，优先兼容 `agy` 上报的 `cost.total_usd`）。
+- **一键安装与卸载向导**：内置 `init` / `uninstall` 子命令，支持 `--dry-run` 预览、写入前自动备份原 `settings.json` 并经确认后更新。
+- **跨终端实时观察（零终端绑定）**：内置 `watch`（默认每 30 秒自动刷新并展示动态倒计时）与 `cache-ttl`（支持 `--cwd`、`--json`），可在任意终端分屏或外层状态栏独立定时更新。
+- **全终端与跨平台自适应**：
+  - 自动检测 `COLORTERM` / `TERM_PROGRAM` / `TERM`，在 macOS 自带 Terminal.app 或未透传真彩色的 SSH / `tmux` 环境中自动降级到 256 色；
+  - 支持 `--ascii` / `AGY_SOLBAR_ASCII=1` 纯 ASCII 符号兜底老字体；
+  - 根据 `terminal_width` 按优先级逐步精简次要字段，避免状态栏换行错位。
+- **主题与字段自定义**：内置 `solarized-dark`、`solarized-light`、`nord`、`catppuccin`、`tokyo-night`、`mono` 6 套主题，支持 JSON 配置文件和 `AGY_SOLBAR_*` 环境变量覆盖。
+
+## 快速接入 Antigravity CLI（跨平台）
+
+要求 **Node.js >= 20**。
+
+### 方式 1：克隆后使用交互式安装向导（推荐，macOS / Linux / Windows 通用）
+
+```bash
+git clone https://github.com/junwen-lu/agy-solbar.git
+cd agy-solbar
+node src/index.js init
+```
+
+向导会先预览将要写入 `~/.gemini/antigravity-cli/settings.json` 的配置块，经你确认后自动备份原文件（`settings.json.agy-solbar.bak`）并写入跨平台的 `node <path>/src/index.js` 命令。
+
+常用选项：
+- `node src/index.js init --dry-run` — 仅预览变更，不修改磁盘
+- `node src/index.js init --stack` — 保留 `agy` 内置顶栏（写入 `"stack_with_default": true` 与 `"padding": 1`）
+- `node src/index.js uninstall` — 从 `settings.json` 安全移除 `statusLine`（写入前自动备份）
+
+### 方式 2：全局安装后启用
+
+```bash
+git clone https://github.com/junwen-lu/agy-solbar.git
+cd agy-solbar
+npm install -g .
+agy-solbar init --global
+```
+
+### 方式 3：手动配置
+
+在 `~/.gemini/antigravity-cli/settings.json` 中手动添加：
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node /path/to/agy-solbar/src/index.js",
+    "enabled": true
+  }
+}
+```
+
+> Unix（macOS / Linux）也兼容使用 POSIX 包装脚本 `"/path/to/agy-solbar/bin/statusline.sh"`（优先使用 `PATH` 中的 `node`，并在非交互 shell 下自动回退常见安装路径）。
+
+## 常用命令
+
+```bash
+npm run demo                           # 默认示例（满载 4 行 + 耗尽预警）
+npm run demo:fresh                     # 新会话冷启动示例（稳态占位）
+npm run demo:chill                     # 低消耗示例
+npm run demo:crit                      # 高水位告警示例
+npm run themes                         # 预览全部 6 套内置主题
+npm run doctor                         # 检查运行环境、颜色级别、配置、状态缓存与渲染耗时
+npm test                               # 运行单元测试
+
+# CLI 预览参数
+node src/index.js render --demo --width=140
+node src/index.js render --demo --theme=tokyo-night
+node src/index.js render --demo --en
+node src/index.js render --demo --ascii
+node src/index.js render --demo --color-level=256
+node src/index.js render --demo --yolo
+node src/index.js render --demo --compact
+node src/index.js render --demo --workspace
+
+# 实时缓存过期监控与跨终端定时刷新
+node src/index.js watch --interval=30          # 任意终端分屏每 30 秒自动刷新完整状态栏
+node src/index.js watch --interval=30 --cache-only
+node src/index.js cache-ttl --cwd=.            # 单次输出当前目录会话的缓存倒计时
+node src/index.js cache-ttl --cwd=. --json     # JSON 输出，方便接入任意外层状态栏 / 脚本
+node src/index.js config                       # 导出当前生效的完整 JSON 配置
+```
+
+### 关于静置时的缓存有效期显示说明
+
+`agy` 的 `statusLine.command` 采用事件驱动（状态变化、按键或模型输出时触发，单次执行超过 5 秒会被终止，目前无原生定时刷新间隔）。因此 `agy-solbar` 在设计上遵循「**不展示会卡死的假倒计时**」原则：
+
+1. **`agy` 主状态栏内**：默认只展示不会过时的**绝对过期时刻**（如 `(15:05过期)` / `(exp 15:05)`），静置多久都能对照系统时间零误差判断是否过期；一旦触发重绘且已超时，则标黄变为 `(已过期)`。
+2. **需要定时跳动的倒计时**：可在任意终端（iTerm2 / Ghostty / WezTerm / Kitty / Alacritty / Warp / Windows Terminal / VS Code / SSH）另开分屏运行 `agy-solbar watch --interval=30`，或用 `agy-solbar cache-ttl --cwd=<dir> [--json]` 接入 `tmux`、`Zellij`、`WezTerm`、`iTerm2 Status Bar`、`SketchyBar`、`Waybar` 等外层状态栏。
+
+## 自定义配置
+
+支持两种方式（环境变量优先级高于配置文件）：
+
+### 1. 配置文件 `~/.config/agy-solbar/config.json`
+
+可用 `node src/index.js config > ~/.config/agy-solbar/config.json` 生成模板后按需修改，例如：
+
+```json
+{
+  "theme": "solarized-dark",
+  "lang": "zh",
+  "ascii": false,
+  "colorLevel": "auto",
+  "quotaMode": "dynamic",
+  "cacheTtlMode": "clock",
+  "stableHeight": true,
+  "compact": false,
+  "fields": {
+    "model": true,
+    "compactRemaining": true,
+    "lastDelta": true,
+    "cacheHit": true,
+    "workspace": false,
+    "agentStatus": false
+  }
+}
+```
+
+### 2. 环境变量
+
+- `AGY_SOLBAR_THEME`：切换主题（`solarized-dark` / `solarized-light` / `nord` / `catppuccin` / `tokyo-night` / `mono`）
+- `AGY_SOLBAR_COLOR_LEVEL`：色彩输出级别（`auto` 自动检测，默认 / `truecolor` / `256` / `none`）
+- `AGY_SOLBAR_ASCII=1`：启用纯 ASCII 符号模式（兼容不支持特殊 Unicode 的终端字体）
+- `AGY_SOLBAR_COMPACT=1`：精简模式（隐藏距自动压缩、上一轮增量、缓存命中、上一轮耗时、累计 Token、TPS 与费用）
+- `AGY_SOLBAR_QUOTA_MODE`：额度展示策略（`dynamic` 默认动态三段 / `active` 仅当前组 / `all` 始终展示次组）
+- `AGY_SOLBAR_STABLE_HEIGHT=0`：关闭冷启动第 3 行占位（默认开启，避免首轮对话前后高度跳变）
+- `AGY_SOLBAR_YOLO=1|0`：手动强制开启或关闭 `YOLO` 警示（默认自动检测父进程 `--dangerously-skip-permissions` 与 `toolPermission: "always-proceed"`）
+- `AGY_SOLBAR_CACHE_TTL_SECONDS`：提示词缓存滑动 TTL 秒数（默认 `300`，即 5 分钟；Claude 1 小时缓存可设为 `3600`）
+- `AGY_SOLBAR_CACHE_TTL_MODE`：主状态栏缓存有效期格式（`clock` 默认绝对时刻 `(15:05过期)` / `countdown` 相对倒计时）
+- `AGY_SOLBAR_HIDE`：逗号分隔隐藏指定字段（如 `mode,model,model_badge,quota_prefix,yolo,compact_remaining,last_delta,cache_hit,cache_ttl,last_duration,tokens,tps,cost,line3`）
+- `AGY_SOLBAR_SHOW_WORKSPACE=1` / `AGY_SOLBAR_SHOW_AGENT_STATUS=1`：在替换默认顶栏时显示目录、Git 分支、模式与子代理状态
+- `AGY_SOLBAR_LANG=en`：切换英文标签
+- `AGY_SOLBAR_CONFIG` / `AGY_SOLBAR_STATE_DIR`：自定义配置文件或状态缓存路径
+- `NO_COLOR=1` / `AGY_SOLBAR_NO_COLOR=1`：关闭 ANSI 颜色
+
+## 目录结构
+
+```text
+agy-solbar/
+├── LICENSE                    # MIT 开源协议
+├── plugin.json                # Antigravity 插件清单
+├── package.json               # Node ESM 项目配置（零依赖）
+├── bin/
+│   └── statusline.sh          # POSIX sh 包装启动器（Unix 可选）
+├── skills/agy-solbar/         # 附带的插件 Skill
+├── src/
+│   ├── index.js               # 跨平台 CLI 入口（stdin 渲染 / init / uninstall / --demo / watch / cache-ttl / themes / config / doctor）
+│   ├── setup.js               # 安全交互式安装与卸载向导（含自动备份与 --dry-run）
+│   ├── pricing.js             # 各模型按量参考单价表与等值美元估算
+│   ├── config.js              # 默认配置、JSON 文件与环境变量加载
+│   ├── theme.js               # 6 套内置配色表（默认 Solarized Dark）
+│   ├── transcript.js          # transcript.jsonl 快速解析（轮次/时长/缓存命中/增量/累计 Token）
+│   ├── state.js               # 本地状态缓存（额度消耗斜率采样 & 轮次计时）
+│   ├── quota.js               # 多桶识别、动态三段筛选与耗尽预测
+│   ├── parse.js               # agy stdin JSON 标准化与示例数据
+│   ├── render.js              # 动态模式行 + 3 行指标排版、斜块/ASCII 进度条与窄屏降级
+│   ├── live.js                # 跨终端实时会话查询与定时刷新（cache-ttl / watch）
+│   └── ansi.js                # Truecolor / 256 色自动降级与 CJK 显示宽度计算
+└── tests/
+    └── statusline.test.js     # node:test 单元测试
+```
+
+## License
+
+[MIT](./LICENSE)

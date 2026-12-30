@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Run unit tests with NO_COLOR=1
+        env:
+          NO_COLOR: "1"
+        run: npm test
+
+      - name: Run CLI smoke checks
+        run: |
+          node src/index.js --help
+          node src/index.js doctor
+          node src/index.js init --dry-run --en
+          node src/index.js render --demo --yolo --width=140
+          node src/index.js render --demo --ascii --en --width=140
+          node src/index.js config
+          node src/index.js themes
+          node --input-type=module -e "import { execFileSync } from 'node:child_process'; const out = execFileSync(process.execPath, ['src/index.js'], { input: '{}', encoding: 'utf8' }); if (!out.includes('Antigravity')) throw new Error('Unexpected stdin output: ' + out);"
+
+      - name: Verify POSIX launcher (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          sh -n bin/statusline.sh
+          printf '{}' | ./bin/statusline.sh
+
+      - name: Check npm package contents
+        run: npm pack --dry-run
