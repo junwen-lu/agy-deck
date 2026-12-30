@@ -70,66 +70,56 @@ test("formatters match concise Chinese and token conventions", () => {
   assert.equal(formatTurnDuration(45), "45秒");
 });
 
-test("renderBar draws 10-cell font-height gauge bars with pacing needles and zero vertical overflow", () => {
+test("renderBar draws 8-cell seamless 3-tone solid bars (green spent, dark-green margin, red over-pace, gray track)", () => {
   const gaugeGlyphs = {
     mode: "gauge",
     filled: "■",
     empty: "□",
-    left: "[",
-    right: "]",
-    trackBg: "#365c66",
+    left: "",
+    right: "",
+    trackBg: "#505658",
   };
 
-  // Truecolor gauge uses foreground ■ (never ANSI background codes that overflow line height)
-  const pct58 = renderBar(58, 10, "#00c853", "#586e75", gaugeGlyphs, "truecolor");
-  assert.equal(stripAnsi(pct58), "[■■■■■■■■■■]");
+  // Truecolor gauge uses pure foreground ■ (zero brackets, zero ANSI bg overflow, zero | splits)
+  const pct58 = renderBar(58, 8, "#00c853", "#586e75", gaugeGlyphs, "truecolor");
+  assert.equal(stripAnsi(pct58), "■■■■■■■■");
   assert.doesNotMatch(pct58, /48;/);
-  assert.match(pct58, /\x1b\[38;2;0;200;83m■■■■■■\x1b\[0m/);
-  assert.match(pct58, /\x1b\[38;2;54;92;102m■■■■\x1b\[0m/);
+  assert.match(pct58, /\x1b\[38;2;0;200;83m■■■■■\x1b\[0m\x1b\[38;2;80;86;88m■■■\x1b\[0m/);
 
-  // Colorless fallback switches empty cells to □ so progress stays readable without ANSI
-  assert.equal(renderBar(58, 10, "#00c853", "#586e75", gaugeGlyphs, "none"), "[■■■■■■□□□□]");
-  assert.equal(renderBar(100, 10, "#ff5555", "#586e75", gaugeGlyphs, "none"), "[■■■■■■■■■■]");
-  assert.equal(renderBar(0, 10, "#00c853", "#586e75", gaugeGlyphs, "none"), "[□□□□□□□□□□]");
+  // Colorless fallback uses ■ / ▒ / □ so progress stays readable without ANSI
+  assert.equal(renderBar(58, 8, "#00c853", "#586e75", gaugeGlyphs, "none"), "■■■■■□□□");
+  assert.equal(renderBar(100, 8, "#ff5555", "#586e75", gaugeGlyphs, "none"), "■■■■■■■■");
+  assert.equal(renderBar(0, 8, "#00c853", "#586e75", gaugeGlyphs, "none"), "□□□□□□□□");
 
-  // Under-pace: green fill + dark-slate track + crisp bold white | vertical pacing needle
-  const underPace = renderBar(13, 10, "#00c853", "#586e75", gaugeGlyphs, "truecolor", {
-    expectedPct: 46,
-    overFillColor: "#f5b800",
-    needleColor: "#e6ecec",
-    overNeedleColor: "#ff5555",
+  // Under-pace: vivid green spent + dark emerald elapsed margin + neutral charcoal gray future
+  const underPace = renderBar(75, 8, "#00c853", "#586e75", gaugeGlyphs, "truecolor", {
+    expectedPct: 87.5,
+    elapsedColor: "#08663d",
+    overColor: "#ff5555",
   });
-  assert.equal(stripAnsi(underPace), "[■■■■|■■■■■]");
-  assert.match(underPace, /\x1b\[38;2;0;200;83m■\x1b\[0m/);
-  assert.match(underPace, /\x1b\[1;38;2;230;236;236m\|\x1b\[0m/);
+  assert.equal(stripAnsi(underPace), "■■■■■■■■");
+  assert.match(
+    underPace,
+    /^\x1b\[38;2;0;200;83m■■■■■■\x1b\[0m\x1b\[38;2;8;102;61m■\x1b\[0m\x1b\[38;2;80;86;88m■\x1b\[0m$/
+  );
 
-  // Over-pace: green up to pacing needle, bold red | needle, yellow excess fill
-  const overPace = renderBar(75, 10, "#00c853", "#586e75", gaugeGlyphs, "truecolor", {
-    expectedPct: 42,
-    overFillColor: "#f5b800",
-    needleColor: "#e6ecec",
-    overNeedleColor: "#ff5555",
+  // Over-pace: vivid green up to elapsed pace + vivid red excess + neutral charcoal gray future
+  const overPace = renderBar(74, 8, "#00c853", "#586e75", gaugeGlyphs, "truecolor", {
+    expectedPct: 50,
+    elapsedColor: "#08663d",
+    overColor: "#ff5555",
   });
-  assert.equal(stripAnsi(overPace), "[■■■■|■■■■■]");
-  assert.match(overPace, /\x1b\[38;2;0;200;83m■■■■\x1b\[0m/);
-  assert.match(overPace, /\x1b\[1;38;2;255;85;85m\|\x1b\[0m/);
-  assert.match(overPace, /\x1b\[38;2;245;184;0m■■■\x1b\[0m/);
-  assert.match(overPace, /\x1b\[38;2;54;92;102m■■\x1b\[0m/);
+  assert.equal(stripAnsi(overPace), "■■■■■■■■");
+  assert.match(
+    overPace,
+    /^\x1b\[38;2;0;200;83m■■■■\x1b\[0m\x1b\[38;2;255;85;85m■■\x1b\[0m\x1b\[38;2;80;86;88m■■\x1b\[0m$/
+  );
 
-  // Critical over-pace keeps needle visible (white on red, never red-on-red)
-  const critOverPace = renderBar(95, 10, "#ff5555", "#586e75", gaugeGlyphs, "truecolor", {
-    expectedPct: 42,
-    overFillColor: "#ff5555",
-    needleColor: "#e6ecec",
-    overNeedleColor: "#e6ecec",
+  // Colorless mode with pacing distinguishes spent (■), elapsed margin (▒), and future (□)
+  const monoPace = renderBar(13, 8, "#00c853", "#586e75", gaugeGlyphs, "none", {
+    expectedPct: 50,
   });
-  assert.match(critOverPace, /\x1b\[1;38;2;230;236;236m\|\x1b\[0m/);
-
-  // Colorless mode with pacing shows visible | needle alongside ■/□
-  const monoPace = renderBar(13, 10, "#00c853", "#586e75", gaugeGlyphs, "none", {
-    expectedPct: 46,
-  });
-  assert.equal(monoPace, "[■□□□|□□□□□]");
+  assert.equal(monoPace, "■▒▒▒□□□□");
 
   // Alternate shade preset remains available and preserves █/▒/░ texture
   const shadeGlyphs = { mode: "glyph", filled: "█", elapsed: "▒", empty: "░", left: "[", right: "]" };
@@ -143,7 +133,7 @@ test("renderBar draws 10-cell font-height gauge bars with pacing needles and zer
 
 test("renderStatusline reproduces Solarized Dark layout with dynamic mode row and handles empty payloads", () => {
   const sample = samplePayload("default");
-  sample.terminal_width = 160;
+  sample.terminal_width = 140;
   const vm = parsePayload(sample);
   const output = renderStatusline(vm, { env: {} });
   const lines = output.split("\n");
@@ -157,11 +147,11 @@ test("renderStatusline reproduces Solarized Dark layout with dynamic mode row an
   assert.equal(plain0, "⏵⏵ auto mode on (shift+tab to cycle) · ↑1.2M ↓25k · 128 tok/s");
   assert.equal(
     plain1,
-    "上下文 [■■■■■■■■■■] 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (极高)"
+    "上下文 ■■■■■■■■ 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (极高)"
   );
   assert.equal(
     plain2,
-    "Gemini 5小时 [■■■|■■■■■■] 9%   Gemini 本周 [■■■■■■■■|■] 73% 约12小时后用完 · 24小时后重置   Claude 本周 [■■■■■■■■|■] 89.5% 约17小时后用完 · 24小时后重置"
+    "Gemini 5小时 ■■■■■■■■ 9%   Gemini 本周 ■■■■■■■■ 73% 约12小时后用完 · 24小时后重置   Claude 本周 ■■■■■■■■ 89.5% 约17小时后用完 · 24小时后重置"
   );
   assert.equal(plain3, "会话 1小时22分 · 22轮对话 · 缓存命中 99% · 上一轮 1分20秒 · ~$1.45");
 
@@ -450,11 +440,11 @@ test("parseTranscriptText computes turns, cache hit rate, last-turn delta and du
     terminal_width: 140,
   });
   const compactZhLine = stripAnsi(renderStatusline(compactVm, { env: {} }).split("\n")[1]);
-  assert.equal(compactZhLine, "上下文 [■■■■■■■■■■] 21% · 已用 109k / 512k · 压缩后 +71k · ✦ Gemini Neon (极高)");
+  assert.equal(compactZhLine, "上下文 ■■■■■■■■ 21% · 已用 109k / 512k · 压缩后 +71k · ✦ Gemini Neon (极高)");
 
   const enCfg = loadConfig({ configPath: "/nonexistent/agy-solbar-test.json", env: {}, overrides: { lang: "en" } });
   const compactEnLine = stripAnsi(renderStatusline(compactVm, { config: enCfg, env: {} }).split("\n")[1]);
-  assert.equal(compactEnLine, "Context [■■■■■■■■■■] 21% · Used 109k / 512k · Compacted +71k · ✦ Gemini Neon (XHigh)");
+  assert.equal(compactEnLine, "Context ■■■■■■■■ 21% · Used 109k / 512k · Compacted +71k · ✦ Gemini Neon (XHigh)");
 });
 
 test("parsePayload infers exact auto-compaction ceiling from agy total_input_tokens and caches it for Turn 0", () => {
@@ -490,7 +480,7 @@ test("parsePayload infers exact auto-compaction ceiling from agy total_input_tok
     const renderedLive = stripAnsi(renderStatusline(liveVm, { env: {} }).split("\n")[1]);
     assert.equal(
       renderedLive,
-      "上下文 [■■■■■■■■■■] 48% · 已用 247k / 512k · ✦ Gemini Neon (极高)"
+      "上下文 ■■■■■■■■ 48% · 已用 247k / 512k · ✦ Gemini Neon (极高)"
     );
 
     // Once approaching auto-compaction (>= contextWarnPct), surface "距自动压缩" as an actionable warning
@@ -506,7 +496,7 @@ test("parsePayload infers exact auto-compaction ceiling from agy total_input_tok
     assert.equal(warnVm.context.limitIsCompactCeiling, true);
     assert.equal(
       stripAnsi(renderStatusline(warnVm, { env: {} }).split("\n")[1]),
-      "上下文 [■■■■■■■■■■] 82% · 已用 420k / 512k · 距自动压缩 92k · ✦ Gemini Neon (极高)"
+      "上下文 ■■■■■■■■ 82% · 已用 420k / 512k · 距自动压缩 92k · ✦ Gemini Neon (极高)"
     );
 
     // Subsequent fresh Turn-0 session for the same model immediately displays / 512k from cache
@@ -527,7 +517,7 @@ test("parsePayload infers exact auto-compaction ceiling from agy total_input_tok
     assert.equal(turn0Vm.context.remainingToCompact, null);
     assert.equal(
       stripAnsi(renderStatusline(turn0Vm, { env: {} }).split("\n")[1]),
-      "上下文 [■■■■■■■■■■] 0% · 已用 0 / 512k · ✦ Gemini Neon (极高)"
+      "上下文 ■■■■■■■■ 0% · 已用 0 / 512k · ✦ Gemini Neon (极高)"
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -677,9 +667,9 @@ test("cold-start fresh session shows 0 / limit usage, stable 3rd row, and distin
   const lines = defaultOut.split("\n");
   assert.equal(lines.length, 4);
   assert.equal(stripAnsi(lines[0]), "⏵⏵ auto mode on (shift+tab to cycle)");
-  assert.equal(stripAnsi(lines[1]), "上下文 [■■■■■■■■■■] 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
-  assert.equal(stripAnsi(lines[2]), "Gemini 5小时 [■■■■■|■■■■] 2%   Gemini 本周 [■■■■|■■■■■] 11% · 3天21小时后重置");
-  assert.match(lines[2], /\x1b\[1;38;2;230;236;236m\|\x1b\[0m/); // crisp bold white pacing needle
+  assert.equal(stripAnsi(lines[1]), "上下文 ■■■■■■■■ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
+  assert.equal(stripAnsi(lines[2]), "Gemini 5小时 ■■■■■■■■ 2%   Gemini 本周 ■■■■■■■■ 11% · 3天21小时后重置");
+  assert.match(lines[2], /\x1b\[38;2;8;102;61m■■■■\x1b\[0m/); // dark emerald elapsed margin (#08663d)
   assert.equal(stripAnsi(lines[3]), "新会话 · 0轮对话");
 
   // Verify 3-tier Solarized Dark color separation (label vs secondary vs text)
@@ -700,7 +690,7 @@ test("cold-start fresh session shows 0 / limit usage, stable 3rd row, and distin
   });
   const enLines = stackedOut.split("\n").map(stripAnsi);
   assert.equal(enLines.length, 3);
-  assert.equal(enLines[0], "Context [■■■■■■■■■■] 0% · Used 0 / 1M");
+  assert.equal(enLines[0], "Context ■■■■■■■■ 0% · Used 0 / 1M");
   assert.equal(enLines[2], "New session · 0 turns");
 
   // Disabling stableHeight collapses cold-start session row
@@ -793,8 +783,8 @@ test("YOLO mode detection and Row 1 trailing red badge work across payload, ance
   assert.equal(stripAnsi(outLines[0]), "⏵⏵ bypass permissions on (shift+tab to cycle)");
   assert.match(outLines[0], /^\x1b\[1;38;2;255;85;85m⏵⏵ bypass permissions on\x1b\[0m/);
   assert.match(outLines[0], /\x1b\[38;2;143;159;160m \(shift\+tab to cycle\)\x1b\[0m$/);
-  assert.equal(stripAnsi(outLines[1]), "上下文 [■■■■■■■■■■] 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
-  assert.equal(stripAnsi(outLines[2]), "Gemini 5小时 [■■■■■|■■■■] 2%   Gemini 本周 [■■■■|■■■■■] 11% · 3天21小时后重置");
+  assert.equal(stripAnsi(outLines[1]), "上下文 ■■■■■■■■ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
+  assert.equal(stripAnsi(outLines[2]), "Gemini 5小时 ■■■■■■■■ 2%   Gemini 本周 ■■■■■■■■ 11% · 3天21小时后重置");
   assert.equal(stripAnsi(outLines[3]), "新会话 · 0轮对话");
 
   // Shift+Tab to plan / default / accept-edits in YOLO session switches top row live
@@ -914,7 +904,7 @@ test("YOLO mode detection and Row 1 trailing red badge work across payload, ance
     .split("\n")
     .map(stripAnsi);
   assert.equal(hiddenLines.length, 3);
-  assert.equal(hiddenLines[0], "上下文 [■■■■■■■■■■] 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
+  assert.equal(hiddenLines[0], "上下文 ■■■■■■■■ 0% · 已用 0 / 1M · ✦ Gemini Neon (极高)");
 
   const hiddenModeWithTpsLines = renderStatusline(
     parsePayload(yoloWithTps, { config: hideModeCfg, env: {} }),
@@ -1158,7 +1148,7 @@ test("cache expiry shows static wall-clock expiry in main statusline and live co
     );
     const watchLines = watchFrame.split("\n");
     assert.equal(watchLines.length, 4);
-    assert.match(watchLines[1], /上下文 \[.{10}\] 50% · 已用 256k \/ 512k · 上一轮 \+101k/);
+    assert.match(watchLines[1], /上下文 [■□]{8} 50% · 已用 256k \/ 512k · 上一轮 \+101k/);
     assert.match(watchLines[3], new RegExp(`缓存命中 96% \\(约剩42秒·${expectedClock}\\)`));
 
     const cacheOnlyFrame = stripAnsi(
@@ -1271,7 +1261,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   assert.match(claudeLines[1], /\x1b\[1;38;2;114;214;204m\(高\)\x1b\[0m/);
   assert.equal(
     stripAnsi(claudeLines[2]),
-    "Claude 5小时 [■|■■■■■■■■] 6%   Claude 本周 [■■|■■■■■■■] 14% · 5天8小时后重置   Gemini 本周 [■■■■|■■■■■] 12% · 3天20小时后重置"
+    "Claude 5小时 ■■■■■■■■ 6%   Claude 本周 ■■■■■■■■ 14% · 5天8小时后重置   Gemini 本周 ■■■■■■■■ 12% · 3天20小时后重置"
   );
 
   // OpenAI model renders teal bullseye + calm (中)
@@ -1312,10 +1302,10 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   })
     .split("\n")
     .map(stripAnsi);
-  assert.equal(plainLines[1], "上下文 [■■■■■■■■■■] 0% · 已用 0 / 1M · Gemini Neon (极高)");
-  assert.equal(plainLines[2], "5小时额度 [■■■■■|■■■■] 2%   本周额度 [■■■■|■■■■■] 11% · 3天21小时后重置");
+  assert.equal(plainLines[1], "上下文 ■■■■■■■■ 0% · 已用 0 / 1M · Gemini Neon (极高)");
+  assert.equal(plainLines[2], "5小时额度 ■■■■■■■■ 2%   本周额度 ■■■■■■■■ 11% · 3天21小时后重置");
 
-  // AGY_SOLBAR_HIDE=pacing disables pacing needles on quota bars
+  // AGY_SOLBAR_HIDE=pacing disables elapsed dark-green margin on quota bars
   const noPacingCfg = loadConfig({
     configPath: "/nonexistent/agy-solbar-test.json",
     env: { AGY_SOLBAR_HIDE: "pacing" },
@@ -1324,10 +1314,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
     config: noPacingCfg,
     env: {},
   }).split("\n")[2];
-  assert.equal(
-    stripAnsi(noPacingRawRow2),
-    "Gemini 5小时 [■■■■■■■■■■] 2%   Gemini 本周 [■■■■■■■■■■] 11% · 3天21小时后重置"
-  );
+  assert.doesNotMatch(noPacingRawRow2, /38;2;8;102;61m/);
 
   // Built-in barStyle presets (line / square / shade / parallelogram / dot)
   const lineCfg = loadConfig({
@@ -1341,7 +1328,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
         env: {},
       }).split("\n")[2]
     ),
-    /Gemini 5小时 ━━━━━───── 2%/
+    /Gemini 5小时 ━━━━──── 2%/
   );
   const squareCfg = loadConfig({
     configPath: "/nonexistent/agy-solbar-test.json",
@@ -1354,7 +1341,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
         env: {},
       }).split("\n")[2]
     ),
-    /Gemini 本周 ▪▪▪▪▫▫▫▫▫▫ 11%/
+    /Gemini 本周 ▪▪▪▪▫▫▫▫ 11%/
   );
 
   // English mode keeps English effort labels ("(High)") and prefixes primary quotas cleanly
@@ -1373,7 +1360,7 @@ test("model brand icons, provider colors, effort corner badges, and prefixed pri
   const enClaudeRow2 = enClaudeLines[2];
   assert.equal(
     enClaudeRow2,
-    "Claude 5h [■|■■■■■■■■] 6%   Claude weekly [■■|■■■■■■■] 14% · resets 5d 8h   Gemini weekly [■■■■|■■■■■] 12% · resets 3d 20h"
+    "Claude 5h ■■■■■■■■ 6%   Claude weekly ■■■■■■■■ 14% · resets 5d 8h   Gemini weekly ■■■■■■■■ 12% · resets 3d 20h"
   );
 });
 
@@ -1750,7 +1737,7 @@ test("terminal compatibility: 256-color auto-downgrade, ASCII mode, home path ex
     asciiLines[0],
     ">> bypass permissions on (shift+tab to cycle) | in 1.2M out 25k | 128 tok/s"
   );
-  assert.match(asciiLines[1], /^Context \[######----\] 58% \| Used 231k \/ 400k/);
+  assert.match(asciiLines[1], /^Context \[#####---\] 58% \| Used 231k \/ 400k/);
   assert.doesNotMatch(asciiOut, /[█▒░▪▫▰▱▏▎▍▌▋▊▉│┃⏵⏸▸✦✻◎↑↓·←]/);
 
   // Cross-platform home expansion (Unix ~/ and Windows ~\)

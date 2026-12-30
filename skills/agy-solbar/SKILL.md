@@ -5,7 +5,7 @@ description: Preview, customize, and diagnose the custom agy-solbar statusline p
 
 # agy-solbar
 
-Zero-dependency cross-platform 4-line statusline plugin for Google Antigravity CLI (`agy`) featuring dynamic mode + cumulative tokens + TPS row, 10-cell font-height gauge / configurable & ASCII meters, compaction-aware context deltas, multi-bucket quota burn-rate predictions, session transcript stats, 256-color auto-downgrade, and theme/field customization.
+Zero-dependency cross-platform 4-line statusline plugin for Google Antigravity CLI (`agy`) featuring dynamic mode + cumulative tokens + TPS row, 8-cell seamless 3-tone solid bar / configurable & ASCII meters, compaction-aware context deltas, multi-bucket quota burn-rate predictions, session transcript stats, 256-color auto-downgrade, and theme/field customization.
 
 ## Commands
 

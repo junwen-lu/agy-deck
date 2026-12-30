@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG = {
   ascii: false,
   colorLevel: "auto", // "auto" | "truecolor" | "256" | "none"
   barStyle: "gauge", // "gauge" | "shade" | "square" | "parallelogram" | "line" | "capsule" | "block" | "dot"
-  barWidth: 10,
+  barWidth: 8,
   barFilled: "█",
   barEmpty: "░",
   separator: " · ",

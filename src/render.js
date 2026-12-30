@@ -201,8 +201,8 @@ export const BAR_STYLES = {
     filled: "■",
     elapsed: "■",
     empty: "□",
-    left: "[",
-    right: "]",
+    left: "",
+    right: "",
     elapsedMatchesFill: false,
   },
   shade: {
@@ -225,67 +225,54 @@ export const BAR_STYLES = {
 function renderGaugeBar(pct, width, fillColor, trackColor, glyphs, colorLevel, pacing) {
   const clamped = Math.max(0, Math.min(100, pct));
   const filledCount = Math.round((clamped / 100) * width);
-  const leftBracket = glyphs.left ? style(glyphs.left, { color: trackColor, colorLevel }) : "";
-  const rightBracket = glyphs.right ? style(glyphs.right, { color: trackColor, colorLevel }) : "";
-
-  const hasPacing = Boolean(
-    pacing &&
-      typeof pacing.expectedPct === "number" &&
-      Number.isFinite(pacing.expectedPct) &&
-      pacing.expectedPct > 0 &&
-      pacing.expectedPct < 100
-  );
-  const pacePos = hasPacing ? (pacing.expectedPct / 100) * width : -1;
-  const paceCell = hasPacing ? Math.min(width - 1, Math.max(0, Math.floor(pacePos))) : -1;
-  const isOverPace = hasPacing && clamped > pacing.expectedPct + 2;
-
+  const emptyCount = Math.max(0, width - filledCount);
   const filledGlyph = glyphs.filled || "■";
   const emptyGlyph = colorLevel === "none" ? glyphs.empty || "□" : filledGlyph;
-  const needleGlyph = "|";
-
-  if (colorLevel === "none") {
-    let body = "";
-    for (let i = 0; i < width; i++) {
-      if (i === paceCell) body += needleGlyph;
-      else body += i < filledCount ? filledGlyph : emptyGlyph;
-    }
-    return `${leftBracket}${body}${rightBracket}`;
-  }
-
+  const elapsedGlyph = colorLevel === "none" ? "▒" : filledGlyph;
   const trackCellColor = glyphs.trackBg || trackColor;
-  const overFillColor = pacing?.overFillColor || pacing?.overColor || fillColor;
-  const needleColor = isOverPace
-    ? pacing?.overNeedleColor || pacing?.overColor || fillColor
-    : pacing?.needleColor || fillColor;
 
-  const runs = [];
-  const pushCell = (text, color, isBold = false) => {
-    const prev = runs[runs.length - 1];
-    if (prev && prev.color === color && prev.isBold === isBold) {
-      prev.text += text;
-    } else {
-      runs.push({ text, color, isBold });
-    }
-  };
+  if (
+    pacing &&
+    typeof pacing.expectedPct === "number" &&
+    Number.isFinite(pacing.expectedPct)
+  ) {
+    const clampedExpected = Math.max(0, Math.min(100, pacing.expectedPct));
+    const expectedCount = Math.max(0, Math.min(width, Math.round((clampedExpected / 100) * width)));
+    const elapsedColor = pacing.elapsedColor || trackCellColor;
+    const overColor = pacing.overColor || fillColor;
 
-  for (let i = 0; i < width; i++) {
-    if (i === paceCell) {
-      pushCell(needleGlyph, needleColor, true);
-      continue;
-    }
-    if (i < filledCount) {
-      const cellColor = isOverPace && i > paceCell ? overFillColor : fillColor;
-      pushCell(filledGlyph, cellColor, false);
+    let body = "";
+    if (filledCount <= expectedCount) {
+      const elapsedUnused = expectedCount - filledCount;
+      const futureEmpty = width - expectedCount;
+      if (filledCount > 0) {
+        body += style(filledGlyph.repeat(filledCount), { color: fillColor, colorLevel });
+      }
+      if (elapsedUnused > 0) {
+        body += style(elapsedGlyph.repeat(elapsedUnused), { color: elapsedColor, colorLevel });
+      }
+      if (futureEmpty > 0) {
+        body += style(emptyGlyph.repeat(futureEmpty), { color: trackCellColor, colorLevel });
+      }
     } else {
-      pushCell(emptyGlyph, trackCellColor, false);
+      const aheadCount = filledCount - expectedCount;
+      if (expectedCount > 0) {
+        body += style(filledGlyph.repeat(expectedCount), { color: fillColor, colorLevel });
+      }
+      if (aheadCount > 0) {
+        body += style(filledGlyph.repeat(aheadCount), { color: overColor, colorLevel });
+      }
+      if (emptyCount > 0) {
+        body += style(emptyGlyph.repeat(emptyCount), { color: trackCellColor, colorLevel });
+      }
     }
+    return body;
   }
 
-  const body = runs
-    .map((run) => style(run.text, { color: run.color, isBold: run.isBold, colorLevel }))
-    .join("");
-
-  return `${leftBracket}${body}${rightBracket}`;
+  return (
+    style(filledGlyph.repeat(filledCount), { color: fillColor, colorLevel }) +
+    style(emptyGlyph.repeat(emptyCount), { color: trackCellColor, colorLevel })
+  );
 }
 
 export function renderBar(
@@ -293,7 +280,7 @@ export function renderBar(
   width,
   fillColor,
   trackColor,
-  glyphs = { mode: "gauge", filled: "■", elapsed: "■", empty: "□", left: "[", right: "]" },
+  glyphs = { mode: "gauge", filled: "■", elapsed: "■", empty: "□", left: "", right: "" },
   colorLevel = "truecolor",
   pacing = null
 ) {
@@ -460,11 +447,15 @@ function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compact
   const barColor = severityColor || theme.ok;
 
   const label = paint(bucket.displayLabel, { color: theme.label });
-  const overColor = isCrit ? theme.crit : isWarn ? theme.crit : theme.warn;
-  const overFillColor = isCrit ? theme.crit : theme.warn;
+  const overColor =
+    symbols.barMode === "gauge"
+      ? theme.crit
+      : isCrit
+        ? theme.crit
+        : isWarn
+          ? theme.crit
+          : theme.warn;
   const elapsedColor = symbols.barElapsedMatchesFill ? barColor : theme.paceTrack;
-  const needleColor = theme.paceNeedle ?? theme.text;
-  const overNeedleColor = isCrit ? needleColor : theme.paceOverNeedle ?? theme.crit;
   const pacing =
     config.fields.quotaPacing !== false &&
     (symbols.barMode === "gauge" || elapsedColor || symbols.barElapsed !== symbols.barEmpty) &&
@@ -474,9 +465,6 @@ function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compact
           expectedPct: bucket.expectedPct,
           elapsedColor,
           overColor,
-          overFillColor,
-          needleColor,
-          overNeedleColor,
         }
       : null;
   const bar = renderBar(
