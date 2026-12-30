@@ -3,7 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { expandHome } from "./config.js";
+import { expandHome, readJsonObject, writeJsonAtomic } from "./fs-utils.js";
+
+export { writeJsonAtomic };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,56 +62,7 @@ export function buildStatusLineSetting({
 }
 
 export function readAgySettings(settingsPath) {
-  if (!fs.existsSync(settingsPath)) {
-    return { exists: false, data: {}, error: null };
-  }
-  try {
-    const raw = fs.readFileSync(settingsPath, "utf8");
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return { exists: true, data: {}, error: null };
-    }
-    const parsed = JSON.parse(trimmed);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {
-        exists: true,
-        data: null,
-        error: `Expected a JSON object in ${settingsPath}`,
-      };
-    }
-    return { exists: true, data: parsed, error: null };
-  } catch (err) {
-    return {
-      exists: true,
-      data: null,
-      error: `Failed to parse ${settingsPath}: ${err.message}`,
-    };
-  }
-}
-
-export function writeJsonAtomic(filePath, data) {
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const serialized = `${JSON.stringify(data, null, 2)}\n`;
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    fs.writeFileSync(tmpPath, serialized, "utf8");
-    try {
-      fs.renameSync(tmpPath, filePath);
-    } catch (renameErr) {
-      if (process.platform === "win32") {
-        fs.writeFileSync(filePath, serialized, "utf8");
-      } else {
-        throw renameErr;
-      }
-    }
-  } finally {
-    try {
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-    } catch {
-      // Ignore cleanup errors
-    }
-  }
+  return readJsonObject(settingsPath);
 }
 
 export function applyInitSettings({
@@ -150,7 +103,7 @@ export function applyInitSettings({
     fs.copyFileSync(resolvedPath, backupPath);
   }
 
-  writeJsonAtomic(resolvedPath, nextData);
+  writeJsonAtomic(resolvedPath, nextData, { pretty: true });
   return {
     ok: true,
     dryRun: false,
@@ -200,7 +153,7 @@ export function applyUninstallSettings({
 
   const backupPath = `${resolvedPath}.agy-solbar.bak`;
   fs.copyFileSync(resolvedPath, backupPath);
-  writeJsonAtomic(resolvedPath, nextData);
+  writeJsonAtomic(resolvedPath, nextData, { pretty: true });
 
   return {
     ok: true,
