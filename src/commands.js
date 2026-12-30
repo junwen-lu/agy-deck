@@ -135,11 +135,11 @@ function checkStateWritable(statePath) {
 }
 
 export function printHelp() {
-  console.log("Usage: agy-solbar [command] [flags]");
+  console.log("Usage: agy-deck [command] [flags]");
   console.log("");
   console.log("Commands:");
   console.log("  (stdin)                 Render statusline from Antigravity JSON payload");
-  console.log("  init                    Interactively wire agy-solbar into agy settings.json");
+  console.log("  init                    Interactively wire agy-deck into agy settings.json");
   console.log("  uninstall               Remove statusLine from agy settings.json (with backup)");
   console.log("  render --demo[=variant] Preview demo (default | fresh | chill | crit | claude)");
   console.log("  cache-ttl               Print live prompt-cache expiry status (--cwd, --json)");
@@ -159,7 +159,7 @@ export function printHelp() {
   console.log("  --model / --no-model    Show or hide model name on row 1");
   console.log("  --yolo                  Simulate YOLO (--dangerously-skip-permissions) badge");
   console.log("  --dry-run / --yes       Preview or confirm changes without prompt (init / uninstall)");
-  console.log("  --stack / --global      Keep built-in top bar / use global `agy-solbar` command (init)");
+  console.log("  --stack / --global      Keep built-in top bar / use global `agy-deck` command (init)");
   console.log("  --settings=<path>       Override target agy settings.json path (init / uninstall)");
   console.log("  --command=<cmd>         Use a custom statusLine command (init)");
   console.log("  --cwd=<dir>             Match a specific workspace session (for cache-ttl / watch)");
@@ -188,7 +188,7 @@ export function runDoctor({ config, theme, demoVariant = null, width = null }) {
 
   const effectiveColor = resolveColorLevel(config, theme, process.env);
 
-  console.log("agy-solbar doctor");
+  console.log("agy-deck doctor");
   console.log(`  node     ${process.version} (${process.execPath})`);
   console.log(`  platform ${process.platform}/${process.arch}`);
   console.log(
@@ -231,22 +231,22 @@ export function runSet({ cmd, args, config, flags }) {
     const isEn = config.lang === "en";
     console.log(
       isEn
-        ? "Usage: agy-solbar set <key> <value> [--dry-run] [--config=<path>]"
-        : "用法: agy-solbar set <key> <value> [--dry-run] [--config=<path>]"
+        ? "Usage: agy-deck set <key> <value> [--dry-run] [--config=<path>]"
+        : "用法: agy-deck set <key> <value> [--dry-run] [--config=<path>]"
     );
     console.log(
       isEn
-        ? "       agy-solbar unset <key> | agy-solbar set --reset"
-        : "      agy-solbar unset <key> | agy-solbar set --reset"
+        ? "       agy-deck unset <key> | agy-deck set --reset"
+        : "      agy-deck unset <key> | agy-deck set --reset"
     );
     console.log("");
     console.log(isEn ? "Examples:" : "示例:");
-    console.log("  agy-solbar set theme dracula");
-    console.log("  agy-solbar set bar-style shade");
-    console.log("  agy-solbar set bar-width 10");
-    console.log("  agy-solbar set lang en");
-    console.log("  agy-solbar set workspace true");
-    console.log("  agy-solbar unset bar-style");
+    console.log("  agy-deck set theme dracula");
+    console.log("  agy-deck set bar-style shade");
+    console.log("  agy-deck set bar-width 10");
+    console.log("  agy-deck set lang en");
+    console.log("  agy-deck set workspace true");
+    console.log("  agy-deck unset bar-style");
     return;
   }
 
@@ -260,7 +260,7 @@ export function runSet({ cmd, args, config, flags }) {
     dryRun: flags.dryRun,
   });
   if (!res.ok) {
-    process.stderr.write(`agy-solbar ${cmd}: ${res.error}\n`);
+    process.stderr.write(`agy-deck ${cmd}: ${res.error}\n`);
     process.exitCode = 1;
     return;
   }
@@ -365,8 +365,8 @@ export function runStyles({ config, theme }) {
   console.log(
     paint(
       isEn
-        ? "Built-in Bar Styles (agy-solbar set bar-style <name>)"
-        : "内置进度条风格（agy-solbar set bar-style <风格名>）",
+        ? "Built-in Bar Styles (agy-deck set bar-style <name>)"
+        : "内置进度条风格（agy-deck set bar-style <风格名>）",
       { color: theme.modelGemini ?? theme.accent, isBold: true }
     )
   );

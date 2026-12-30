@@ -298,7 +298,8 @@ export function detectYoloMode(
     ancestorArgs = null,
   } = {}
 ) {
-  const envOverride = parseOptionalBool(env?.AGY_SOLBAR_YOLO);
+  const rawYoloEnv = env?.AGY_DECK_YOLO !== undefined ? env.AGY_DECK_YOLO : env?.AGY_SOLBAR_YOLO;
+  const envOverride = parseOptionalBool(rawYoloEnv);
   if (envOverride !== null) return envOverride;
 
   if (data && typeof data === "object") {

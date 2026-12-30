@@ -5,7 +5,7 @@ import { DEFAULT_CONFIG } from "./config.js";
 import { formatCacheTtl, formatWallClock } from "./format.js";
 import { parsePayload } from "./parse-core.js";
 import { renderStatusline } from "./render.js";
-import { getStateFilePath, loadState } from "./state.js";
+import { getLegacyStateFilePath, getStateFilePath, loadState } from "./state.js";
 import { resolveTheme } from "./theme.js";
 import { analyzeTranscriptFile } from "./transcript.js";
 
@@ -77,6 +77,16 @@ export function selectActiveConversation(state, { cwd = null } = {}) {
   return related || null;
 }
 
+function resolveStateReadPath(statePath, env) {
+  if (statePath) return statePath;
+  const primary = getStateFilePath(env);
+  if (env?.AGY_DECK_STATE_DIR || env?.AGY_SOLBAR_STATE_DIR || fs.existsSync(primary)) {
+    return primary;
+  }
+  const legacy = getLegacyStateFilePath(env);
+  return fs.existsSync(legacy) ? legacy : primary;
+}
+
 export function resolveCacheTtlStatus({
   statePath = null,
   env = process.env,
@@ -85,7 +95,7 @@ export function resolveCacheTtlStatus({
   theme = null,
   nowMs = Date.now(),
 } = {}) {
-  const resolvedPath = statePath || getStateFilePath(env);
+  const resolvedPath = resolveStateReadPath(statePath, env);
   const state = loadState(resolvedPath);
   const selected = selectActiveConversation(state, { cwd });
   const ttlSeconds = config.cacheTtlSeconds ?? DEFAULT_CONFIG.cacheTtlSeconds;
@@ -241,7 +251,7 @@ export function renderLiveWatchFrame({
   width = null,
   cacheOnly = false,
 } = {}) {
-  const resolvedPath = statePath || getStateFilePath(env);
+  const resolvedPath = resolveStateReadPath(statePath, env);
   const resolvedTheme = theme || resolveTheme(config.theme, config.colors, config.noColor);
   const isEn = config.lang === "en";
 

@@ -43,7 +43,7 @@ import { parseTranscriptText, resolveTurnMetrics } from "../src/transcript.js";
 
 function makeTempDir() {
   const base = process.env.TMPDIR || os.tmpdir();
-  return fs.mkdtempSync(path.join(base, "agy-solbar-test."));
+  return fs.mkdtempSync(path.join(base, "agy-deck-test."));
 }
 
 test("formatters match concise Chinese and token conventions", () => {
@@ -1763,7 +1763,7 @@ test("terminal compatibility: 256-color auto-downgrade, ASCII mode, home path ex
 
 test("init and uninstall setup wizard safely previews, backs up, updates, and restores settings.json", async () => {
   // Command builder quotes paths containing spaces and honors --global
-  assert.equal(resolveRecommendedCommand({ globalBin: true }), "agy-solbar");
+  assert.equal(resolveRecommendedCommand({ globalBin: true }), "agy-deck");
   assert.equal(
     resolveRecommendedCommand({ entryPath: "/tmp/path with spaces/src/index.js" }),
     `node "${path.resolve("/tmp/path with spaces/src/index.js")}"`
@@ -1781,7 +1781,7 @@ test("init and uninstall setup wizard safely previews, backs up, updates, and re
     // Dry run does not modify file or create backup
     const dryRes = applyInitSettings({
       settingsPath,
-      command: "agy-solbar",
+      command: "agy-deck",
       stack: true,
       dryRun: true,
     });
@@ -1789,12 +1789,12 @@ test("init and uninstall setup wizard safely previews, backs up, updates, and re
     assert.equal(dryRes.dryRun, true);
     assert.deepEqual(dryRes.statusLine, {
       type: "command",
-      command: "agy-solbar",
+      command: "agy-deck",
       enabled: true,
       stack_with_default: true,
       padding: 1,
     });
-    assert.equal(fs.existsSync(`${settingsPath}.agy-solbar.bak`), false);
+    assert.equal(fs.existsSync(`${settingsPath}.agy-deck.bak`), false);
     assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath, "utf8")), original);
 
     // Non-TTY CLI without --yes refuses to write
@@ -1818,18 +1818,18 @@ test("init and uninstall setup wizard safely previews, backs up, updates, and re
     // Confirmed init backs up original and preserves unrelated keys
     const applyRes = applyInitSettings({
       settingsPath,
-      command: "agy-solbar",
+      command: "agy-deck",
       stack: true,
       dryRun: false,
     });
     assert.equal(applyRes.ok, true);
-    assert.equal(fs.existsSync(`${settingsPath}.agy-solbar.bak`), true);
+    assert.equal(fs.existsSync(`${settingsPath}.agy-deck.bak`), true);
     const updated = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
     assert.equal(updated.model, "Gemini Neon (XHigh)");
     assert.deepEqual(updated.trustedWorkspaces, ["/workspace/demo"]);
     assert.deepEqual(updated.statusLine, {
       type: "command",
-      command: "agy-solbar",
+      command: "agy-deck",
       enabled: true,
       stack_with_default: true,
       padding: 1,
@@ -1851,7 +1851,7 @@ test("init and uninstall setup wizard safely previews, backs up, updates, and re
     // Invalid JSON settings file is never overwritten
     const badPath = path.join(tmpDir, "corrupt.json");
     fs.writeFileSync(badPath, "{ bad json");
-    const badRes = applyInitSettings({ settingsPath: badPath, command: "agy-solbar" });
+    const badRes = applyInitSettings({ settingsPath: badPath, command: "agy-deck" });
     assert.equal(badRes.ok, false);
     assert.equal(fs.readFileSync(badPath, "utf8"), "{ bad json");
   } finally {

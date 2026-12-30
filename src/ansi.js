@@ -80,8 +80,9 @@ export function normalizeColorLevel(value) {
  */
 export function detectColorLevel(env = process.env) {
   const e = env && typeof env === "object" ? env : {};
-  const noColorEnv = typeof e.AGY_SOLBAR_NO_COLOR === "string"
-    ? e.AGY_SOLBAR_NO_COLOR.trim().toLowerCase()
+  const rawNoColor = e.AGY_DECK_NO_COLOR !== undefined ? e.AGY_DECK_NO_COLOR : e.AGY_SOLBAR_NO_COLOR;
+  const noColorEnv = typeof rawNoColor === "string"
+    ? rawNoColor.trim().toLowerCase()
     : "";
   if (
     (e.NO_COLOR !== undefined && e.NO_COLOR !== "") ||
@@ -93,7 +94,9 @@ export function detectColorLevel(env = process.env) {
     return "none";
   }
 
-  const explicit = normalizeColorLevel(e.AGY_SOLBAR_COLOR_LEVEL);
+  const explicit = normalizeColorLevel(
+    e.AGY_DECK_COLOR_LEVEL !== undefined ? e.AGY_DECK_COLOR_LEVEL : e.AGY_SOLBAR_COLOR_LEVEL
+  );
   if (explicit && explicit !== "auto") return explicit;
 
   const term = String(e.TERM || "").trim().toLowerCase();

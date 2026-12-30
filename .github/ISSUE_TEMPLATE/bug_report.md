@@ -1,6 +1,6 @@
 ---
 name: Bug report / 问题反馈
-about: Report a rendering issue, wrong metric, or compatibility problem in agy-solbar
+about: Report a rendering issue, wrong metric, or compatibility problem in agy-deck
 title: "[Bug] "
 labels: bug
 ---
@@ -9,9 +9,9 @@ labels: bug
 
 <!-- Describe what happened and what you expected to see. -->
 
-### `agy-solbar doctor` output / 诊断信息
+### `agy-deck doctor` output / 诊断信息
 
-Please paste the output of `agy-solbar doctor` (or `node src/index.js doctor`):
+Please paste the output of `agy-deck doctor` (or `node src/index.js doctor`):
 
 ```text
 <!-- paste output here -->
@@ -22,7 +22,7 @@ Please paste the output of `agy-solbar doctor` (or `node src/index.js doctor`):
 - **OS**: <!-- e.g. macOS 15.x / Ubuntu 24.04 / Windows 11 -->
 - **Terminal & Font**: <!-- e.g. iTerm2 + SF Mono / Ghostty + JetBrains Mono / Windows Terminal -->
 - **`agy` CLI version**: <!-- output of `agy --version` -->
-- **`agy-solbar` version / commit**: <!-- e.g. v0.2.0 or `git rev-parse --short HEAD` -->
+- **`agy-deck` version / commit**: <!-- e.g. v0.3.0 or `git rev-parse --short HEAD` -->
 
 ### Screenshot or Steps to Reproduce / 截图或复现步骤
 

@@ -19,23 +19,30 @@ const CLI_ENTRY = path.join(SRC_DIR, "index.js");
 
 function makeTempDir() {
   const base = process.env.TMPDIR || os.tmpdir();
-  return fs.mkdtempSync(path.join(base, "agy-solbar-hotpath."));
+  return fs.mkdtempSync(path.join(base, "agy-deck-hotpath."));
 }
 
 function makeIsolatedEnv(tmpDir, extra = {}) {
   const env = { ...process.env };
   delete env.NO_COLOR;
-  delete env.AGY_SOLBAR_NO_COLOR;
-  delete env.AGY_SOLBAR_COLOR_LEVEL;
-  delete env.AGY_SOLBAR_THEME;
-  delete env.AGY_SOLBAR_LANG;
-  delete env.AGY_SOLBAR_ASCII;
-  delete env.AGY_SOLBAR_COMPACT;
-  delete env.AGY_SOLBAR_HIDE;
-  delete env.AGY_SOLBAR_SHOW;
-  delete env.AGY_SOLBAR_CONFIG;
-  delete env.AGY_SOLBAR_STATE;
-  delete env.AGY_SOLBAR_YOLO;
+  for (const prefix of ["AGY_DECK_", "AGY_SOLBAR_"]) {
+    for (const suffix of [
+      "NO_COLOR",
+      "COLOR_LEVEL",
+      "THEME",
+      "LANG",
+      "ASCII",
+      "COMPACT",
+      "HIDE",
+      "SHOW",
+      "CONFIG",
+      "STATE",
+      "STATE_DIR",
+      "YOLO",
+    ]) {
+      delete env[`${prefix}${suffix}`];
+    }
+  }
   env.XDG_CONFIG_HOME = path.join(tmpDir, "xdg-config");
   env.XDG_CACHE_HOME = path.join(tmpDir, "xdg-cache");
   return { ...env, ...extra };
@@ -377,7 +384,7 @@ test("end-to-end CLI smoke tests cover stdin hot path and lazy-loaded subcommand
     const badJsonOut = execFileSync(process.execPath, [CLI_ENTRY, "--no-color"], {
       input: "{not valid json",
       encoding: "utf8",
-      env: { ...env, AGY_SOLBAR_YOLO: "0" },
+      env: { ...env, AGY_DECK_YOLO: "0" },
     });
     assert.equal(badJsonOut, stripAnsi(badJsonOut));
     assert.equal(badJsonOut.trim(), "Antigravity");
@@ -387,7 +394,7 @@ test("end-to-end CLI smoke tests cover stdin hot path and lazy-loaded subcommand
       encoding: "utf8",
       env,
     });
-    assert.match(helpOut, /Usage: agy-solbar \[command\] \[flags\]/);
+    assert.match(helpOut, /Usage: agy-deck \[command\] \[flags\]/);
     assert.match(helpOut, /render --demo/);
     assert.match(helpOut, /doctor/);
     const shortHelpOut = execFileSync(process.execPath, [CLI_ENTRY, "-h"], {
@@ -426,7 +433,7 @@ test("end-to-end CLI smoke tests cover stdin hot path and lazy-loaded subcommand
         env,
       })
     );
-    assert.match(doctorOut, /agy-solbar doctor/);
+    assert.match(doctorOut, /agy-deck doctor/);
     assert.match(doctorOut, /render\s+ok \(\d+\.\dms\)/);
     assert.match(doctorOut, /color=none/);
 
@@ -454,7 +461,7 @@ test("end-to-end CLI smoke tests cover stdin hot path and lazy-loaded subcommand
       { encoding: "utf8", env }
     );
     assert.match(initDryOut, /Proposed statusLine/);
-    assert.match(initDryOut, /"command": "agy-solbar"/);
+    assert.match(initDryOut, /"command": "agy-deck"/);
     assert.equal(fs.existsSync(tmpSettings), false);
 
     // 9. cache-ttl --json and watch --once with isolated empty state

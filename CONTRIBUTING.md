@@ -1,12 +1,12 @@
-# Contributing to agy-solbar
+# Contributing to agy-deck
 
-Thanks for helping improve `agy-solbar`! This repository is intentionally **zero-dependency** (zero runtime dependencies and zero `devDependencies`) — you only need Node.js `>= 20.0.0` to develop, verify, and test.
+Thanks for helping improve `agy-deck`! This repository is intentionally **zero-dependency** (zero runtime dependencies and zero `devDependencies`) — you only need Node.js `>= 20.0.0` to develop, verify, and test.
 
 ## Quick Start
 
 ```bash
-git clone https://github.com/junwen-lu/agy-solbar.git
-cd agy-solbar
+git clone https://github.com/junwen-lu/agy-deck.git
+cd agy-deck
 
 # Run standards, architecture & syntax checks + full unit test suite
 npm run verify
@@ -49,7 +49,7 @@ npm run doctor
 
 ### 4. Safety & Cross-Platform Rules
 - **Prototype-key safety**: Use `Object.hasOwn(obj, key)` instead of `key in obj` or `hasOwnProperty` when looking up dynamic keys from JSON/CLI/env input.
-- **Single source of truth for config**: Add new config options via `CONFIG_SCHEMA` in `src/config.js` so file loading, `AGY_SOLBAR_*` env vars, and `set` / `unset` stay in sync automatically.
+- **Single source of truth for config**: Add new config options via `CONFIG_SCHEMA` in `src/config.js` so file loading, `AGY_DECK_*` env vars (plus legacy `AGY_SOLBAR_*` fallback), and `set` / `unset` stay in sync automatically.
 - **Atomic writes**: Persist JSON files via `writeJsonAtomic` in `src/fs-utils.js`.
 - **Cross-platform paths & tests**: Never assume POSIX-only paths, shell globs, or `ps` availability on Windows; test with `NO_COLOR=1` as well.
 

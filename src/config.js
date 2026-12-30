@@ -226,24 +226,31 @@ function floatSpec(key, env, aliases, min, max) {
   };
 }
 
+function readEnvVar(env, primary, legacy = null) {
+  if (!env || typeof env !== "object") return undefined;
+  if (env[primary] !== undefined) return env[primary];
+  if (legacy && env[legacy] !== undefined) return env[legacy];
+  return undefined;
+}
+
 /**
  * Single declarative schema table for all validated configuration keys.
- * Shared by loadConfig (config file + AGY_SOLBAR_* env) and applyConfigSetting (set/unset CLI)
+ * Shared by loadConfig (config file + AGY_DECK_* / legacy AGY_SOLBAR_* env) and applyConfigSetting (set/unset CLI)
  * so ranges, enums, aliases, and boolean rules never drift.
  */
 export const CONFIG_SCHEMA = {
   theme: {
     type: "theme",
-    env: "AGY_SOLBAR_THEME",
+    env: "AGY_DECK_THEME",
     aliases: ["theme"],
     parse: (raw) => (typeof raw === "string" ? normalizeThemeName(raw) : null),
     formatError: (raw) =>
       `Unknown theme "${raw}". Available themes: ${listThemeNames().join(", ")}.`,
   },
-  lang: enumSpec("lang", "AGY_SOLBAR_LANG", ["lang", "language"], ["zh", "en"], "zh or en"),
+  lang: enumSpec("lang", "AGY_DECK_LANG", ["lang", "language"], ["zh", "en"], "zh or en"),
   barStyle: {
     type: "enum",
-    env: "AGY_SOLBAR_BAR_STYLE",
+    env: "AGY_DECK_BAR_STYLE",
     aliases: ["barstyle", "bar-style", "bar_style", "style"],
     values: VALID_BAR_STYLES,
     parse: (raw) => parseEnum(raw, VALID_BAR_STYLES),
@@ -252,85 +259,85 @@ export const CONFIG_SCHEMA = {
   },
   barWidth: intSpec(
     "barWidth",
-    "AGY_SOLBAR_BAR_WIDTH",
+    "AGY_DECK_BAR_WIDTH",
     ["barwidth", "bar-width", "bar_width"],
     3,
     20
   ),
   colorLevel: {
     type: "enum",
-    env: "AGY_SOLBAR_COLOR_LEVEL",
+    env: "AGY_DECK_COLOR_LEVEL",
     aliases: ["colorlevel", "color-level", "color_level"],
     values: ["auto", "truecolor", "256", "none"],
     parse: parseColorLevel,
     formatError: (raw) =>
       `Invalid colorLevel "${raw}". Expected auto, truecolor, 256, or none.`,
   },
-  ascii: boolSpec("ascii", "AGY_SOLBAR_ASCII", ["ascii"]),
-  compact: boolSpec("compact", "AGY_SOLBAR_COMPACT", ["compact"]),
-  noColor: boolSpec("noColor", "AGY_SOLBAR_NO_COLOR", ["nocolor", "no-color", "no_color"]),
+  ascii: boolSpec("ascii", "AGY_DECK_ASCII", ["ascii"]),
+  compact: boolSpec("compact", "AGY_DECK_COMPACT", ["compact"]),
+  noColor: boolSpec("noColor", "AGY_DECK_NO_COLOR", ["nocolor", "no-color", "no_color"]),
   quotaMode: enumSpec(
     "quotaMode",
-    "AGY_SOLBAR_QUOTA_MODE",
+    "AGY_DECK_QUOTA_MODE",
     ["quotamode", "quota-mode", "quota_mode"],
     ["dynamic", "active", "all"],
     "dynamic, active, or all"
   ),
   alwaysShow5hReset: boolSpec(
     "alwaysShow5hReset",
-    "AGY_SOLBAR_ALWAYS_SHOW_5H_RESET",
+    "AGY_DECK_ALWAYS_SHOW_5H_RESET",
     ["alwaysshow5hreset", "always-show-5h-reset", "always_show_5h_reset"]
   ),
   stableHeight: boolSpec(
     "stableHeight",
-    "AGY_SOLBAR_STABLE_HEIGHT",
+    "AGY_DECK_STABLE_HEIGHT",
     ["stableheight", "stable-height", "stable_height"]
   ),
   warnPct: floatSpec(
     "warnPct",
-    "AGY_SOLBAR_WARN_PCT",
+    "AGY_DECK_WARN_PCT",
     ["warnpct", "warn-pct", "warn_pct"],
     1,
     99
   ),
   critPct: floatSpec(
     "critPct",
-    "AGY_SOLBAR_CRIT_PCT",
+    "AGY_DECK_CRIT_PCT",
     ["critpct", "crit-pct", "crit_pct"],
     1,
     100
   ),
   contextWarnPct: floatSpec(
     "contextWarnPct",
-    "AGY_SOLBAR_CONTEXT_WARN_PCT",
+    "AGY_DECK_CONTEXT_WARN_PCT",
     ["contextwarnpct", "context-warn-pct", "context_warn_pct"],
     1,
     99
   ),
   contextCritPct: floatSpec(
     "contextCritPct",
-    "AGY_SOLBAR_CONTEXT_CRIT_PCT",
+    "AGY_DECK_CONTEXT_CRIT_PCT",
     ["contextcritpct", "context-crit-pct", "context_crit_pct"],
     1,
     100
   ),
   autoCompactRatio: floatSpec(
     "autoCompactRatio",
-    "AGY_SOLBAR_AUTO_COMPACT_RATIO",
+    "AGY_DECK_AUTO_COMPACT_RATIO",
     ["autocompactratio", "auto-compact-ratio", "auto_compact_ratio"],
     0.3,
     0.99
   ),
   cacheTtlSeconds: intSpec(
     "cacheTtlSeconds",
-    "AGY_SOLBAR_CACHE_TTL_SECONDS",
+    "AGY_DECK_CACHE_TTL_SECONDS",
     ["cachettlseconds", "cache-ttl-seconds", "cache_ttl_seconds"],
     30,
     86400
   ),
   cacheTtlMode: enumSpec(
     "cacheTtlMode",
-    "AGY_SOLBAR_CACHE_TTL_MODE",
+    "AGY_DECK_CACHE_TTL_MODE",
     ["cachettlmode", "cache-ttl-mode", "cache_ttl_mode"],
     ["clock", "countdown"],
     "clock or countdown"
@@ -339,6 +346,9 @@ export const CONFIG_SCHEMA = {
 
 const TOP_LEVEL_KEY_MAP = Object.create(null);
 for (const [canonicalKey, spec] of Object.entries(CONFIG_SCHEMA)) {
+  if (spec.env && spec.env.startsWith("AGY_DECK_")) {
+    spec.legacyEnv = spec.env.replace(/^AGY_DECK_/, "AGY_SOLBAR_");
+  }
   TOP_LEVEL_KEY_MAP[canonicalKey.toLowerCase()] = canonicalKey;
   if (Array.isArray(spec.aliases)) {
     for (const alias of spec.aliases) {
@@ -347,19 +357,35 @@ for (const [canonicalKey, spec] of Object.entries(CONFIG_SCHEMA)) {
   }
 }
 
-export function getDefaultConfigPath(env = process.env) {
-  if (env.AGY_SOLBAR_CONFIG) {
-    return expandHome(env.AGY_SOLBAR_CONFIG);
-  }
+function getLegacyConfigPath(env = process.env) {
   const base = env.XDG_CONFIG_HOME
     ? expandHome(env.XDG_CONFIG_HOME)
     : path.join(os.homedir(), ".config");
   return path.join(base, "agy-solbar", "config.json");
 }
 
+export function getDefaultConfigPath(env = process.env) {
+  const envOverride = env.AGY_DECK_CONFIG || env.AGY_SOLBAR_CONFIG;
+  if (envOverride) {
+    return expandHome(envOverride);
+  }
+  const base = env.XDG_CONFIG_HOME
+    ? expandHome(env.XDG_CONFIG_HOME)
+    : path.join(os.homedir(), ".config");
+  return path.join(base, "agy-deck", "config.json");
+}
+
 export function loadConfig({ env = process.env, configPath = null, overrides = null } = {}) {
-  const resolvedPath = configPath ? expandHome(configPath) : getDefaultConfigPath(env);
-  const fileResult = readJsonObject(resolvedPath);
+  let resolvedPath = configPath ? expandHome(configPath) : getDefaultConfigPath(env);
+  let fileResult = readJsonObject(resolvedPath);
+  if (!configPath && !env.AGY_DECK_CONFIG && !env.AGY_SOLBAR_CONFIG && !fileResult.exists) {
+    const legacyPath = getLegacyConfigPath(env);
+    const legacyResult = readJsonObject(legacyPath);
+    if (legacyResult.exists) {
+      resolvedPath = legacyPath;
+      fileResult = legacyResult;
+    }
+  }
   const fileCfg = fileResult.exists && !fileResult.error ? fileResult.data : null;
 
   const cfg = {
@@ -402,30 +428,36 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
     }
   }
 
-  // Environment variable overrides (validated through CONFIG_SCHEMA)
+  // Environment variable overrides (validated through CONFIG_SCHEMA; AGY_DECK_* preferred, AGY_SOLBAR_* fallback)
   for (const [key, spec] of Object.entries(CONFIG_SCHEMA)) {
-    if (spec.env && env[spec.env] !== undefined) {
-      const parsed = spec.parse(env[spec.env]);
+    const rawEnv = spec.env ? readEnvVar(env, spec.env, spec.legacyEnv) : undefined;
+    if (rawEnv !== undefined) {
+      const parsed = spec.parse(rawEnv);
       if (parsed !== null) cfg[key] = parsed;
     }
   }
 
-  const envWorkspace = parseBool(env.AGY_SOLBAR_SHOW_WORKSPACE);
+  const envWorkspace = parseBool(
+    readEnvVar(env, "AGY_DECK_SHOW_WORKSPACE", "AGY_SOLBAR_SHOW_WORKSPACE")
+  );
   if (envWorkspace !== null) cfg.fields.workspace = envWorkspace;
 
-  const envAgentStatus = parseBool(env.AGY_SOLBAR_SHOW_AGENT_STATUS);
+  const envAgentStatus = parseBool(
+    readEnvVar(env, "AGY_DECK_SHOW_AGENT_STATUS", "AGY_SOLBAR_SHOW_AGENT_STATUS")
+  );
   if (envAgentStatus !== null) cfg.fields.agentStatus = envAgentStatus;
 
   if (
-    parseBool(env.AGY_SOLBAR_NO_COLOR) === null &&
+    parseBool(readEnvVar(env, "AGY_DECK_NO_COLOR", "AGY_SOLBAR_NO_COLOR")) === null &&
     env.NO_COLOR !== undefined &&
     env.NO_COLOR !== ""
   ) {
     cfg.noColor = true;
   }
 
-  if (typeof env.AGY_SOLBAR_HIDE === "string" && env.AGY_SOLBAR_HIDE.trim()) {
-    for (const token of env.AGY_SOLBAR_HIDE.split(",")) {
+  const envHide = readEnvVar(env, "AGY_DECK_HIDE", "AGY_SOLBAR_HIDE");
+  if (typeof envHide === "string" && envHide.trim()) {
+    for (const token of envHide.split(",")) {
       const normalized = token.trim().toLowerCase();
       const key = Object.hasOwn(HIDE_ALIAS_MAP, normalized)
         ? HIDE_ALIAS_MAP[normalized]
@@ -436,8 +468,9 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
     }
   }
 
-  if (typeof env.AGY_SOLBAR_SHOW === "string" && env.AGY_SOLBAR_SHOW.trim()) {
-    for (const token of env.AGY_SOLBAR_SHOW.split(",")) {
+  const envShow = readEnvVar(env, "AGY_DECK_SHOW", "AGY_SOLBAR_SHOW");
+  if (typeof envShow === "string" && envShow.trim()) {
+    for (const token of envShow.split(",")) {
       const normalized = token.trim().toLowerCase();
       const key = Object.hasOwn(HIDE_ALIAS_MAP, normalized)
         ? HIDE_ALIAS_MAP[normalized]
@@ -606,13 +639,19 @@ export function writeConfigSetting({
     return { ok: true, configPath: resolvedPath, reset: true, existed, dryRun };
   }
 
-  const current = readJsonObject(resolvedPath);
+  let current = readJsonObject(resolvedPath);
   if (current.error) {
     return {
       ok: false,
       configPath: resolvedPath,
       error: `${current.error}. Fix it manually before running set.`,
     };
+  }
+  if (!current.exists && !configPath && !env.AGY_DECK_CONFIG && !env.AGY_SOLBAR_CONFIG) {
+    const legacy = readJsonObject(getLegacyConfigPath(env));
+    if (legacy.exists && !legacy.error) {
+      current = legacy;
+    }
   }
 
   const applied = applyConfigSetting(current.data, key, value, { unset });

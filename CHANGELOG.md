@@ -1,8 +1,11 @@
 # Changelog
 
-All notable changes to `agy-solbar` are documented in this file.
+All notable changes to `agy-deck` (formerly `agy-solbar`) are documented in this file.
 
 ## [Unreleased]
+
+### Changed
+- **Rebranded to `agy-deck`**: Renamed package, plugin manifest, CLI primary bin (`agy-deck`, keeping `agy-solbar` as a compatibility alias), skill (`skills/agy-deck/SKILL.md`), config/cache defaults (`~/.config/agy-deck/config.json`, `~/.cache/agy-deck/state.json`), and `AGY_DECK_*` env vars while preserving automatic read fallback for legacy `~/.config/agy-solbar/config.json`, `~/.cache/agy-solbar/state.json`, and `AGY_SOLBAR_*` variables.
 
 ### Added
 - **Bundled plugin experience rules (`rules/AGENTS.md`)**: When enabled as an Antigravity plugin, automatically keeps `/swarm` titles, briefs, board posts, and Overview plans aligned with the user's conversation language and leads posts with concise outcomes so the single-line Swarm banner stays scannable.

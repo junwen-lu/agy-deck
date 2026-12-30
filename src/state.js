@@ -20,12 +20,20 @@ function emptyState() {
   };
 }
 
+export function getLegacyStateFilePath(env = process.env) {
+  const cacheBase = env.XDG_CACHE_HOME
+    ? expandHome(env.XDG_CACHE_HOME)
+    : path.join(os.homedir(), ".cache");
+  return path.join(cacheBase, "agy-solbar", "state.json");
+}
+
 export function getStateFilePath(env = process.env) {
-  const dir = env.AGY_SOLBAR_STATE_DIR
-    ? expandHome(env.AGY_SOLBAR_STATE_DIR)
+  const overrideDir = env.AGY_DECK_STATE_DIR || env.AGY_SOLBAR_STATE_DIR;
+  const dir = overrideDir
+    ? expandHome(overrideDir)
     : path.join(
         env.XDG_CACHE_HOME ? expandHome(env.XDG_CACHE_HOME) : path.join(os.homedir(), ".cache"),
-        "agy-solbar"
+        "agy-deck"
       );
   return path.join(dir, "state.json");
 }

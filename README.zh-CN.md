@@ -1,17 +1,17 @@
-# agy-solbar
+# agy-deck
 
 [English](./README.md) | 简体中文
 
-[![CI](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml/badge.svg)](https://github.com/junwen-lu/agy-solbar/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/junwen-lu/agy-solbar)](https://github.com/junwen-lu/agy-solbar/releases)
+[![CI](https://github.com/junwen-lu/agy-deck/actions/workflows/ci.yml/badge.svg)](https://github.com/junwen-lu/agy-deck/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/junwen-lu/agy-deck)](https://github.com/junwen-lu/agy-deck/releases)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-自研 Google Antigravity CLI (`agy`) 状态栏插件，纯 Node.js ESM 零运行时依赖，跨平台支持 macOS / Linux / Windows，默认采用 Solarized Dark 配色、8 格无缝三色实心方条与高密度 4 行中文排版（支持英文、8 套进度条风格、256 色自动降级与纯 ASCII 符号模式）。
+面向 **Google Antigravity CLI (`agy`)** 的零依赖、跨平台**中控台与终端体验增强套件**（原名 `agy-solbar`）。纯 Node.js ESM 实现，支持 macOS / Linux / Windows，集成了高密度 4 行自适应状态栏（默认 Solarized Dark + 8 格无缝三色实心方条）、跨终端 `watch` / `cache-ttl` 监控面板、9 套配色主题，以及随插件自动生效的 `/swarm` 留言板语言适配规则。
 
 ## 效果预览
 
-![agy-solbar 中文预览](./assets/preview-zh.png)
+![agy-deck 中文预览](./assets/preview-zh.png)
 
 <details>
 <summary>纯文本预览</summary>
@@ -29,7 +29,7 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
 
 默认 `gauge` 风格采用 8 格（每格 12.5%）无括号纯前景实心 `■`，严格居中于字高、在任意行距终端零上下超出，一眼就能看清额度消耗相对周期匀速的快慢：
 
-![agy-solbar 三色进度语义与内置风格](./assets/pacing-bars.png)
+![agy-deck 三色进度语义与内置风格](./assets/pacing-bars.png)
 
 | 颜色 | 含义 |
 | :--- | :--- |
@@ -43,7 +43,7 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
 
 内置 9 套配色（`solarized-dark`、`tokyo-night`、`catppuccin`、`nord`、`dracula`、`gruvbox`、`one-dark`、`solarized-light`，以及无色模式 `mono`）：
 
-![agy-solbar 内置主题对比](./assets/themes.png)
+![agy-deck 内置主题对比](./assets/themes.png)
 
 ### 核心能力
 
@@ -55,9 +55,10 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
 - **跨终端实时观察（零终端绑定）**：内置 `watch`（默认每 30 秒自动刷新并展示动态倒计时）与 `cache-ttl`（支持 `--cwd`、`--json`），可在任意终端分屏或外层状态栏独立定时更新。
 - **全终端与跨平台自适应**：
   - 自动检测 `COLORTERM` / `TERM_PROGRAM` / `TERM`，在 macOS 自带 Terminal.app 或未透传真彩色的 SSH / `tmux` 环境中自动降级到 256 色；
-  - 支持 `--ascii` / `AGY_SOLBAR_ASCII=1` 纯 ASCII 符号兜底老字体；
+  - 支持 `--ascii` / `AGY_DECK_ASCII=1` 纯 ASCII 符号兜底老字体；
   - 根据 `terminal_width` 按优先级逐步精简次要字段，避免状态栏换行错位。
-- **主题与字段自定义**：内置 9 套配色（`solarized-dark`、`tokyo-night`、`catppuccin`、`nord`、`dracula`、`gruvbox`、`one-dark`、`solarized-light`、`mono`），支持 `agy-solbar set <key> <value>` 一行命令持久化、JSON 配置文件和 `AGY_SOLBAR_*` 环境变量覆盖。
+- **插件级体验规则（`rules/AGENTS.md`）**：作为 Antigravity 插件启用时，自动让 `/swarm` 标题、任务说明、留言板汇报与 Overview 计划跟随当前对话语言，并把核心结论置顶以防单行横条截断。
+- **主题与字段自定义**：内置 9 套配色（`solarized-dark`、`tokyo-night`、`catppuccin`、`nord`、`dracula`、`gruvbox`、`one-dark`、`solarized-light`、`mono`），支持 `agy-deck set <key> <value>` 一行命令持久化、JSON 配置文件和 `AGY_DECK_*` 环境变量覆盖（自动向后兼容旧 `AGY_SOLBAR_*`）。
 
 ## 快速接入 Antigravity CLI（跨平台）
 
@@ -66,12 +67,12 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
 ### 方式 1：克隆后使用交互式安装向导（推荐，macOS / Linux / Windows 通用）
 
 ```bash
-git clone https://github.com/junwen-lu/agy-solbar.git
-cd agy-solbar
+git clone https://github.com/junwen-lu/agy-deck.git
+cd agy-deck
 node src/index.js init
 ```
 
-向导会先预览将要写入 `~/.gemini/antigravity-cli/settings.json` 的配置块，经你确认后自动备份原文件（`settings.json.agy-solbar.bak`）并写入跨平台的 `node <path>/src/index.js` 命令。
+向导会先预览将要写入 `~/.gemini/antigravity-cli/settings.json` 的配置块，经你确认后自动备份原文件（`settings.json.agy-deck.bak`）并写入跨平台的 `node <path>/src/index.js` 命令。
 
 常用选项：
 - `node src/index.js init --dry-run` — 仅预览变更，不修改磁盘
@@ -81,8 +82,8 @@ node src/index.js init
 ### 方式 2：从 GitHub 直接全局安装（免 `git clone`）
 
 ```bash
-npm install -g github:junwen-lu/agy-solbar
-agy-solbar init --global
+npm install -g github:junwen-lu/agy-deck
+agy-deck init --global
 ```
 
 ### 方式 3：手动配置
@@ -93,13 +94,13 @@ agy-solbar init --global
 {
   "statusLine": {
     "type": "command",
-    "command": "node /path/to/agy-solbar/src/index.js",
+    "command": "node /path/to/agy-deck/src/index.js",
     "enabled": true
   }
 }
 ```
 
-> Unix（macOS / Linux）也兼容使用 POSIX 包装脚本 `"/path/to/agy-solbar/bin/statusline.sh"`（优先使用 `PATH` 中的 `node`，并在非交互 shell 下自动回退常见安装路径）。
+> Unix（macOS / Linux）也兼容使用 POSIX 包装脚本 `"/path/to/agy-deck/bin/statusline.sh"`（优先使用 `PATH` 中的 `node`，并在非交互 shell 下自动回退常见安装路径）。
 
 ## 常用命令
 
@@ -111,9 +112,9 @@ npm run demo:crit                      # 高水位告警示例
 npm run themes                         # 预览全部 9 套内置主题
 npm run styles                         # 在当前终端实时预览 4 种时间进度语义与 8 套进度条风格
 npm run doctor                         # 检查运行环境、颜色级别、配置、状态缓存与渲染耗时
-npm test                               # 运行单元测试
+npm run verify                         # 运行代码规范守门 + 单元测试
 
-# 一行命令快捷配置（自动写入 ~/.config/agy-solbar/config.json）
+# 一行命令快捷配置（自动写入 ~/.config/agy-deck/config.json）
 node src/index.js set theme dracula
 node src/index.js set bar-style shade
 node src/index.js set bar-width 10
@@ -144,10 +145,10 @@ node src/index.js config                       # 导出当前生效的完整 JSO
 
 ### 关于静置时的缓存有效期显示说明
 
-`agy` 的 `statusLine.command` 采用事件驱动（状态变化、按键或模型输出时触发，单次执行超过 5 秒会被终止，目前无原生定时刷新间隔）。因此 `agy-solbar` 在设计上遵循「**不展示会卡死的假倒计时**」原则：
+`agy` 的 `statusLine.command` 采用事件驱动（状态变化、按键或模型输出时触发，单次执行超过 5 秒会被终止，目前无原生定时刷新间隔）。因此 `agy-deck` 在设计上遵循「**不展示会卡死的假倒计时**」原则：
 
 1. **`agy` 主状态栏内**：默认只展示不会过时的**绝对过期时刻**（如 `(15:05过期)` / `(exp 15:05)`），静置多久都能对照系统时间零误差判断是否过期；一旦触发重绘且已超时，则标黄变为 `(已过期)`。
-2. **需要定时跳动的倒计时**：可在任意终端（iTerm2 / Ghostty / WezTerm / Kitty / Alacritty / Warp / Windows Terminal / VS Code / SSH）另开分屏运行 `agy-solbar watch --interval=30`，或用 `agy-solbar cache-ttl --cwd=<dir> [--json]` 接入 `tmux`、`Zellij`、`WezTerm`、`iTerm2 Status Bar`、`SketchyBar`、`Waybar` 等外层状态栏。
+2. **需要定时跳动的倒计时**：可在任意终端（iTerm2 / Ghostty / WezTerm / Kitty / Alacritty / Warp / Windows Terminal / VS Code / SSH）另开分屏运行 `agy-deck watch --interval=30`，或用 `agy-deck cache-ttl --cwd=<dir> [--json]` 接入 `tmux`、`Zellij`、`WezTerm`、`iTerm2 Status Bar`、`SketchyBar`、`Waybar` 等外层状态栏。
 
 <details>
 <summary>外层状态栏一键接入示例（tmux / WezTerm / SketchyBar / Zellij）</summary>
@@ -155,7 +156,7 @@ node src/index.js config                       # 导出当前生效的完整 JSO
 **tmux (`~/.tmux.conf`)**
 ```tmux
 set -g status-interval 15
-set -g status-right '#(agy-solbar cache-ttl --cwd="#{pane_current_path}" --no-color) | %H:%M'
+set -g status-right '#(agy-deck cache-ttl --cwd="#{pane_current_path}" --no-color) | %H:%M'
 ```
 
 **WezTerm (`~/.wezterm.lua`)**
@@ -164,7 +165,7 @@ wezterm.on('update-right-status', function(window, pane)
   local cwd = pane:get_current_working_dir()
   if not cwd then return end
   local ok, stdout = wezterm.run_child_process({
-    'agy-solbar', 'cache-ttl', '--cwd=' .. cwd.file_path, '--no-color',
+    'agy-deck', 'cache-ttl', '--cwd=' .. cwd.file_path, '--no-color',
   })
   if ok and stdout ~= '' then
     window:set_right_status(stdout:gsub('%s+$', '') .. '  ')
@@ -176,23 +177,23 @@ end)
 ```sh
 sketchybar --add item agy_cache right \
            --set agy_cache update_freq=15 \
-                 script='sketchybar --set "$NAME" label="$(agy-solbar cache-ttl --no-color)"'
+                 script='sketchybar --set "$NAME" label="$(agy-deck cache-ttl --no-color)"'
 ```
 
 **Zellij / 任意终端分屏**
 ```sh
-agy-solbar watch --interval=15 --cache-only
+agy-deck watch --interval=15 --cache-only
 ```
 
 </details>
 
 ## 自定义配置
 
-支持两种方式（环境变量优先级高于配置文件）：
+支持两种方式（环境变量优先级高于配置文件，并自动向后兼容旧 `~/.config/agy-solbar/config.json` 与 `AGY_SOLBAR_*`）：
 
-### 1. 配置文件 `~/.config/agy-solbar/config.json`
+### 1. 配置文件 `~/.config/agy-deck/config.json`
 
-可用 `node src/index.js config > ~/.config/agy-solbar/config.json` 生成模板后按需修改，例如：
+可用 `node src/index.js config > ~/.config/agy-deck/config.json` 生成模板后按需修改，例如：
 
 ```json
 {
@@ -219,29 +220,30 @@ agy-solbar watch --interval=15 --cache-only
 
 ### 2. 环境变量
 
-- `AGY_SOLBAR_THEME`：切换主题（`solarized-dark` / `solarized-light` / `nord` / `catppuccin` / `tokyo-night` / `dracula` / `gruvbox` / `one-dark` / `mono`）
-- `AGY_SOLBAR_BAR_STYLE`：切换内置进度条风格（`gauge` 默认无缝三色方条 / `shade` 方括号网点 / `square` 小方块 / `parallelogram` 斜块 / `line` 现代细条 / `capsule` 胶囊半块 / `block` 方块 / `dot` 圆点）
-- `AGY_SOLBAR_BAR_WIDTH`：进度条格数（`3`–`20`，默认 `8`）
-- `AGY_SOLBAR_COLOR_LEVEL`：色彩输出级别（`auto` 自动检测，默认 / `truecolor` / `256` / `none`）
-- `AGY_SOLBAR_ASCII=1`：启用纯 ASCII 符号模式（兼容不支持特殊 Unicode 的终端字体）
-- `AGY_SOLBAR_COMPACT=1`：精简模式（隐藏距自动压缩、上一轮增量、缓存命中、上一轮耗时、累计 Token、TPS 与费用）
-- `AGY_SOLBAR_QUOTA_MODE`：额度展示策略（`dynamic` 默认动态三段 / `active` 仅当前组 / `all` 始终展示次组）
-- `AGY_SOLBAR_STABLE_HEIGHT=0`：关闭冷启动第 3 行占位（默认开启，避免首轮对话前后高度跳变）
-- `AGY_SOLBAR_YOLO=1|0`：手动强制开启或关闭 `YOLO` 警示（默认自动检测父进程 `--dangerously-skip-permissions` 与 `toolPermission: "always-proceed"`）
-- `AGY_SOLBAR_CACHE_TTL_SECONDS`：提示词缓存滑动 TTL 秒数（默认 `300`，即 5 分钟；Claude 1 小时缓存可设为 `3600`）
-- `AGY_SOLBAR_CACHE_TTL_MODE`：主状态栏缓存有效期格式（`clock` 默认绝对时刻 `(15:05过期)` / `countdown` 相对倒计时）
-- `AGY_SOLBAR_HIDE`：逗号分隔隐藏指定字段（如 `mode,model,model_badge,quota_prefix,pacing,yolo,compact_remaining,last_delta,cache_hit,cache_ttl,last_duration,tokens,tps,cost,line3`）
-- `AGY_SOLBAR_SHOW_WORKSPACE=1` / `AGY_SOLBAR_SHOW_AGENT_STATUS=1`：在替换默认顶栏时显示目录、Git 分支、模式与子代理状态
-- `AGY_SOLBAR_LANG=en`：切换英文标签
-- `AGY_SOLBAR_CONFIG` / `AGY_SOLBAR_STATE_DIR`：自定义配置文件或状态缓存路径
-- `NO_COLOR=1` / `AGY_SOLBAR_NO_COLOR=1`：关闭 ANSI 颜色
+- `AGY_DECK_THEME`：切换主题（`solarized-dark` / `solarized-light` / `nord` / `catppuccin` / `tokyo-night` / `dracula` / `gruvbox` / `one-dark` / `mono`）
+- `AGY_DECK_BAR_STYLE`：切换内置进度条风格（`gauge` 默认无缝三色方条 / `shade` 方括号网点 / `square` 小方块 / `parallelogram` 斜块 / `line` 现代细条 / `capsule` 胶囊半块 / `block` 方块 / `dot` 圆点）
+- `AGY_DECK_BAR_WIDTH`：进度条格数（`3`–`20`，默认 `8`）
+- `AGY_DECK_COLOR_LEVEL`：色彩输出级别（`auto` 自动检测，默认 / `truecolor` / `256` / `none`）
+- `AGY_DECK_ASCII=1`：启用纯 ASCII 符号模式（兼容不支持特殊 Unicode 的终端字体）
+- `AGY_DECK_COMPACT=1`：精简模式（隐藏距自动压缩、上一轮增量、缓存命中、上一轮耗时、累计 Token、TPS 与费用）
+- `AGY_DECK_QUOTA_MODE`：额度展示策略（`dynamic` 默认动态三段 / `active` 仅当前组 / `all` 始终展示次组）
+- `AGY_DECK_STABLE_HEIGHT=0`：关闭冷启动第 3 行占位（默认开启，避免首轮对话前后高度跳变）
+- `AGY_DECK_YOLO=1|0`：手动强制开启或关闭 `YOLO` 警示（默认自动检测父进程 `--dangerously-skip-permissions` 与 `toolPermission: "always-proceed"`）
+- `AGY_DECK_CACHE_TTL_SECONDS`：提示词缓存滑动 TTL 秒数（默认 `300`，即 5 分钟；Claude 1 小时缓存可设为 `3600`）
+- `AGY_DECK_CACHE_TTL_MODE`：主状态栏缓存有效期格式（`clock` 默认绝对时刻 `(15:05过期)` / `countdown` 相对倒计时）
+- `AGY_DECK_HIDE`：逗号分隔隐藏指定字段（如 `mode,model,model_badge,quota_prefix,pacing,yolo,compact_remaining,last_delta,cache_hit,cache_ttl,last_duration,tokens,tps,cost,line3`）
+- `AGY_DECK_SHOW_WORKSPACE=1` / `AGY_DECK_SHOW_AGENT_STATUS=1`：在替换默认顶栏时显示目录、Git 分支、模式与子代理状态
+- `AGY_DECK_LANG=en`：切换英文标签
+- `AGY_DECK_CONFIG` / `AGY_DECK_STATE_DIR`：自定义配置文件或状态缓存路径
+- `NO_COLOR=1` / `AGY_DECK_NO_COLOR=1`：关闭 ANSI 颜色
 
 ## 目录结构
 
 ```text
-agy-solbar/
+agy-deck/
 ├── LICENSE                    # MIT 开源协议
 ├── CHANGELOG.md               # 版本更新记录
+├── CONTRIBUTING.md            # 贡献指南与代码规范
 ├── plugin.json                # Antigravity 插件清单
 ├── package.json               # Node ESM 项目配置（零依赖）
 ├── assets/                    # Retina 效果预览、进度语义与主题对比截图
@@ -249,7 +251,9 @@ agy-solbar/
 │   └── statusline.sh          # POSIX sh 包装启动器（Unix 可选）
 ├── rules/
 │   └── AGENTS.md              # 附带的插件体验规则（/swarm 留言板跟随对话语言与精炼摘要）
-├── skills/agy-solbar/         # 附带的插件 Skill
+├── skills/agy-deck/           # 附带的插件 Skill
+├── scripts/
+│   └── check.js               # 零依赖语法、格式卫生与分层守门检查
 ├── src/
 │   ├── index.js               # 极薄 stdin 热路径入口（子命令按需动态加载）
 │   ├── commands.js            # 按需加载的子命令分发（init / set / styles / watch / doctor 等）

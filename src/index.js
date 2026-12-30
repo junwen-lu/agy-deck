@@ -97,6 +97,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  process.stderr.write(`agy-solbar error: ${err.message}\n`);
+  process.stderr.write(`agy-deck error: ${err.message}\n`);
   process.exitCode = 1;
 });

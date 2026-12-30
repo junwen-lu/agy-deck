@@ -1,19 +1,21 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
-  "name": "agy-solbar",
-  "displayName": "agy-solbar",
+  "name": "agy-deck",
+  "displayName": "agy-deck",
   "version": "0.3.0",
-  "description": "Zero-dependency cross-platform statusline plugin for Google Antigravity CLI (agy).",
+  "description": "Zero-dependency cross-platform cockpit & enhancement suite for Google Antigravity CLI (agy).",
   "author": {
     "name": "junwen-lu",
     "url": "https://github.com/junwen-lu"
   },
-  "homepage": "https://github.com/junwen-lu/agy-solbar",
-  "repository": "https://github.com/junwen-lu/agy-solbar",
+  "homepage": "https://github.com/junwen-lu/agy-deck",
+  "repository": "https://github.com/junwen-lu/agy-deck",
   "keywords": [
     "antigravity",
     "agy",
     "statusline",
+    "cockpit",
+    "cli",
     "terminal",
     "solarized"
   ]

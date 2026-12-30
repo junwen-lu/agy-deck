@@ -19,7 +19,7 @@ import {
 
 function makeTempDir() {
   const base = process.env.TMPDIR || os.tmpdir();
-  return fs.mkdtempSync(path.join(base, "agy-solbar-perf."));
+  return fs.mkdtempSync(path.join(base, "agy-deck-perf."));
 }
 
 function isoAt(baseMs, offsetSec) {

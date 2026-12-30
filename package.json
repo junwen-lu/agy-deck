@@ -1,19 +1,20 @@
 {
-  "name": "agy-solbar",
+  "name": "agy-deck",
   "version": "0.3.0",
-  "description": "Zero-dependency cross-platform statusline plugin for Google Antigravity CLI (agy)",
+  "description": "Zero-dependency cross-platform cockpit & enhancement suite for Google Antigravity CLI (agy)",
   "author": "junwen-lu <https://github.com/junwen-lu>",
-  "homepage": "https://github.com/junwen-lu/agy-solbar#readme",
+  "homepage": "https://github.com/junwen-lu/agy-deck#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/junwen-lu/agy-solbar.git"
+    "url": "git+https://github.com/junwen-lu/agy-deck.git"
   },
   "bugs": {
-    "url": "https://github.com/junwen-lu/agy-solbar/issues"
+    "url": "https://github.com/junwen-lu/agy-deck/issues"
   },
   "type": "module",
   "main": "src/render.js",
   "bin": {
+    "agy-deck": "src/index.js",
     "agy-solbar": "src/index.js"
   },
   "files": [

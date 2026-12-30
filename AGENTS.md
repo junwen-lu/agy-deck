@@ -1,6 +1,6 @@
-# agy-solbar
+# agy-deck
 
-Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual and layout control.
+Bespoke Antigravity CLI (`agy`) cockpit & enhancement suite designed for complete visual, layout, and terminal workflow control (formerly `agy-solbar`).
 
 ## Contract with `agy`
 
@@ -18,12 +18,12 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 - `assets/` — Retina preview, pacing semantics, and theme comparison screenshots
 - `plugin.json` — Antigravity plugin manifest
 - `rules/AGENTS.md` — bundled plugin experience rules (language-adaptive & banner-friendly `/swarm` board output)
-- `skills/agy-solbar/SKILL.md` — bundled plugin skill
+- `skills/agy-deck/SKILL.md` — bundled plugin skill
 - `bin/statusline.sh` — optional POSIX `sh` launcher for Unix environments
 - `src/ansi.js` — truecolor / 256-color auto-downgrade ANSI helpers, unified `resolveColorLevel`, and zero-allocation CSI-skipping display-width calculation
 - `src/fs-utils.js` — shared `expandHome`, `readJsonObject`, and atomic JSON persistence (`writeJsonAtomic`)
 - `src/format.js` — pure token, quota, duration, wall-clock, TPS, and effort label formatters
-- `src/config.js` — declarative `CONFIG_SCHEMA` powering `~/.config/agy-solbar/config.json`, `AGY_SOLBAR_*` env loading, and `set` / `unset` validation
+- `src/config.js` — declarative `CONFIG_SCHEMA` powering `~/.config/agy-deck/config.json`, `AGY_DECK_*` env loading (with legacy `AGY_SOLBAR_*` fallback), and `set` / `unset` validation
 - `src/pricing.js` — per-model API list-price table and equivalent USD cost estimation
 - `src/theme.js` — built-in theme palettes (default tuned for Solarized Dark `#002b36`) with prototype-safe lookup and override merging
 - `src/transcript.js` — byte-offset incremental `transcript.jsonl` analyzer with 3-turn rolling cache (turns, cache hit, cumulative tokens, delta, duration, TPS)

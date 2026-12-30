@@ -30,7 +30,7 @@ import {
 
 function makeTempDir() {
   const base = process.env.TMPDIR || os.tmpdir();
-  return fs.mkdtempSync(path.join(base, "agy-solbar-schema."));
+  return fs.mkdtempSync(path.join(base, "agy-deck-schema."));
 }
 
 test("fs-utils: expandHome, readJsonObject, and writeJsonAtomic handle all edge cases cleanly", () => {
@@ -132,7 +132,7 @@ test("fs-utils: expandHome, readJsonObject, and writeJsonAtomic handle all edge 
     // setup.js init/uninstall still pretty-print settings.json and leave zero .tmp files
     const settingsDir = path.join(tmpDir, "agy");
     const settingsPath = path.join(settingsDir, "settings.json");
-    const initRes = applyInitSettings({ settingsPath, command: "agy-solbar", dryRun: false });
+    const initRes = applyInitSettings({ settingsPath, command: "agy-deck", dryRun: false });
     assert.equal(initRes.ok, true);
     const settingsRaw = fs.readFileSync(settingsPath, "utf8");
     assert.ok(settingsRaw.includes('\n  "statusLine": {'));
@@ -144,7 +144,7 @@ test("fs-utils: expandHome, readJsonObject, and writeJsonAtomic handle all edge 
     assert.equal(fs.readFileSync(settingsPath, "utf8"), "{}\n");
     assert.deepEqual(
       fs.readdirSync(settingsDir).sort(),
-      ["settings.json", "settings.json.agy-solbar.bak"]
+      ["settings.json", "settings.json.agy-deck.bak"]
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -506,17 +506,59 @@ test("CONFIG_SCHEMA parity: valid and invalid values behave identically across f
     assert.equal(applyConfigSetting({}, "constructor", "true").ok, false);
     assert.equal(applyConfigSetting({}, "fields.toString", "true").ok, false);
 
-    // NO_COLOR vs AGY_SOLBAR_NO_COLOR precedence preserved
+    // NO_COLOR vs AGY_DECK_NO_COLOR / legacy AGY_SOLBAR_NO_COLOR precedence preserved
     const missing = path.join(tmpDir, "missing.json");
     assert.equal(loadConfig({ configPath: missing, env: { NO_COLOR: "1" } }).noColor, true);
+    assert.equal(
+      loadConfig({ configPath: missing, env: { NO_COLOR: "1", AGY_DECK_NO_COLOR: "0" } }).noColor,
+      false
+    );
     assert.equal(
       loadConfig({ configPath: missing, env: { NO_COLOR: "1", AGY_SOLBAR_NO_COLOR: "0" } }).noColor,
       false
     );
     assert.equal(
-      loadConfig({ configPath: missing, env: { NO_COLOR: "1", AGY_SOLBAR_NO_COLOR: "invalid" } }).noColor,
+      loadConfig({ configPath: missing, env: { NO_COLOR: "1", AGY_DECK_NO_COLOR: "invalid" } }).noColor,
       true
     );
+
+    // Backward compatibility: AGY_SOLBAR_* env vars and legacy ~/.config/agy-solbar/config.json fallback,
+    // while AGY_DECK_* and agy-deck/config.json always take precedence.
+    const xdgDir = path.join(tmpDir, "xdg-compat");
+    const legacyCfgPath = path.join(xdgDir, "agy-solbar", "config.json");
+    fs.mkdirSync(path.dirname(legacyCfgPath), { recursive: true });
+    fs.writeFileSync(legacyCfgPath, JSON.stringify({ theme: "nord", barWidth: 12 }), "utf8");
+
+    const fromLegacy = loadConfig({ env: { XDG_CONFIG_HOME: xdgDir } });
+    assert.equal(fromLegacy.configLoaded, true);
+    assert.equal(fromLegacy.theme, "nord");
+    assert.equal(fromLegacy.barWidth, 12);
+
+    const envFallback = loadConfig({
+      configPath: missing,
+      env: { AGY_SOLBAR_THEME: "dracula", AGY_SOLBAR_LANG: "en" },
+    });
+    assert.equal(envFallback.theme, "dracula");
+    assert.equal(envFallback.lang, "en");
+
+    const envPrecedence = loadConfig({
+      configPath: missing,
+      env: { AGY_SOLBAR_THEME: "dracula", AGY_DECK_THEME: "gruvbox" },
+    });
+    assert.equal(envPrecedence.theme, "gruvbox");
+
+    // writeConfigSetting seeds from legacy agy-solbar/config.json and writes to agy-deck/config.json
+    const migrated = writeConfigSetting({
+      env: { XDG_CONFIG_HOME: xdgDir },
+      key: "lang",
+      value: "en",
+    });
+    assert.equal(migrated.ok, true);
+    assert.equal(migrated.configPath, path.join(xdgDir, "agy-deck", "config.json"));
+    const afterMigrate = loadConfig({ env: { XDG_CONFIG_HOME: xdgDir } });
+    assert.equal(afterMigrate.theme, "nord");
+    assert.equal(afterMigrate.barWidth, 12);
+    assert.equal(afterMigrate.lang, "en");
 
     // writeConfigSetting round-trip for float/int/enum/bool/theme alias + zero .tmp files
     const rtDir = path.join(tmpDir, "roundtrip");

@@ -80,7 +80,7 @@ export function samplePayload(variant = "default") {
           output_tokens: 900,
         },
       },
-      vcs: { type: "git", branch: "feat/solbar-v2", dirty: true },
+      vcs: { type: "git", branch: "feat/deck-v2", dirty: true },
       quota: {
         "gemini-5h": {
           remaining_fraction: 0.04,

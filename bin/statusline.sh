@@ -21,5 +21,5 @@ do
   fi
 done
 
-printf 'agy-solbar: node (>=20) not found in PATH\n' >&2
+printf 'agy-deck: node (>=20) not found in PATH\n' >&2
 exit 127

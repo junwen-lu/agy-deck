@@ -24,7 +24,7 @@ function quoteIfNeeded(value) {
 
 /**
  * Determine a cross-platform statusLine command for agy settings.json.
- * Uses `agy-solbar` when explicitly requested (--global), or `node <entry>` otherwise
+ * Uses `agy-deck` when explicitly requested (--global), or `node <entry>` otherwise
  * so macOS, Linux, and Windows work identically without shell script wrappers.
  */
 export function resolveRecommendedCommand({
@@ -36,7 +36,7 @@ export function resolveRecommendedCommand({
     return customCommand.trim();
   }
   if (globalBin) {
-    return "agy-solbar";
+    return "agy-deck";
   }
   const resolvedEntry = path.resolve(entryPath || path.join(__dirname, "index.js"));
   return `node ${quoteIfNeeded(resolvedEntry)}`;
@@ -99,7 +99,7 @@ export function applyInitSettings({
 
   let backupPath = null;
   if (current.exists) {
-    backupPath = `${resolvedPath}.agy-solbar.bak`;
+    backupPath = `${resolvedPath}.agy-deck.bak`;
     fs.copyFileSync(resolvedPath, backupPath);
   }
 
@@ -151,7 +151,7 @@ export function applyUninstallSettings({
     };
   }
 
-  const backupPath = `${resolvedPath}.agy-solbar.bak`;
+  const backupPath = `${resolvedPath}.agy-deck.bak`;
   fs.copyFileSync(resolvedPath, backupPath);
   writeJsonAtomic(resolvedPath, nextData, { pretty: true });
 
@@ -201,7 +201,7 @@ export async function runInitCli({
   });
 
   if (!plan.ok) {
-    io.stderr.write(`agy-solbar init error: ${plan.error}\n`);
+    io.stderr.write(`agy-deck init error: ${plan.error}\n`);
     return 1;
   }
 
@@ -253,7 +253,7 @@ export async function runInitCli({
     dryRun: false,
   });
   if (!applied.ok) {
-    io.stderr.write(`agy-solbar init error: ${applied.error}\n`);
+    io.stderr.write(`agy-deck init error: ${applied.error}\n`);
     return 1;
   }
 
@@ -281,7 +281,7 @@ export async function runUninstallCli({
   const resolvedPath = expandHome(settingsPath);
   const plan = applyUninstallSettings({ settingsPath: resolvedPath, dryRun: true });
   if (!plan.ok) {
-    io.stderr.write(`agy-solbar uninstall error: ${plan.error}\n`);
+    io.stderr.write(`agy-deck uninstall error: ${plan.error}\n`);
     return 1;
   }
 
@@ -329,7 +329,7 @@ export async function runUninstallCli({
 
   const applied = applyUninstallSettings({ settingsPath: resolvedPath, dryRun: false });
   if (!applied.ok) {
-    io.stderr.write(`agy-solbar uninstall error: ${applied.error}\n`);
+    io.stderr.write(`agy-deck uninstall error: ${applied.error}\n`);
     return 1;
   }
 

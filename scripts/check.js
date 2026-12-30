@@ -224,7 +224,7 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
     ["README.zh-CN.md", false],
     ["CHANGELOG.md", false],
     ["rules/AGENTS.md", false],
-    ["skills/agy-solbar/SKILL.md", false],
+    ["skills/agy-deck/SKILL.md", false],
     [".github/workflows/ci.yml", true],
   ];
 
@@ -425,14 +425,14 @@ const isMain =
 if (isMain) {
   const result = runAllChecks();
   if (!result.ok) {
-    process.stderr.write(`agy-solbar check failed (${result.errors.length} issue${result.errors.length === 1 ? "" : "s"}):\n`);
+    process.stderr.write(`agy-deck check failed (${result.errors.length} issue${result.errors.length === 1 ? "" : "s"}):\n`);
     for (const err of result.errors) {
       process.stderr.write(`  - ${err}\n`);
     }
     process.exitCode = 1;
   } else {
     process.stdout.write(
-      `agy-solbar check passed (${result.stats.srcModules} src modules, ${result.stats.jsFiles} JS files, ${result.stats.textFiles} files verified)\n`
+      `agy-deck check passed (${result.stats.srcModules} src modules, ${result.stats.jsFiles} JS files, ${result.stats.textFiles} files verified)\n`
     );
   }
 }
