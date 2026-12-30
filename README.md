@@ -249,6 +249,8 @@ agy-solbar/
 ├── assets/                    # Retina preview, pacing & theme screenshots
 ├── bin/
 │   └── statusline.sh          # Optional POSIX sh wrapper for Unix
+├── rules/
+│   └── AGENTS.md              # Bundled plugin rules (language-adaptive /swarm board UX)
 ├── skills/agy-solbar/         # Bundled Antigravity skill
 ├── src/
 │   ├── index.js               # Thin stdin hot-path entrypoint (lazy-loads subcommands)

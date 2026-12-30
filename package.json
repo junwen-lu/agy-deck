@@ -19,6 +19,7 @@
   "files": [
     "bin/statusline.sh",
     "src/",
+    "rules/",
     "skills/",
     "plugin.json",
     "README.md",

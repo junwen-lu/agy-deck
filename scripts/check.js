@@ -46,6 +46,7 @@ const COLD_HOTPATH_MODULES = new Set([
 const REQUIRED_PACK_FILES = [
   "bin/statusline.sh",
   "src/",
+  "rules/",
   "skills/",
   "plugin.json",
   "README.md",
@@ -222,6 +223,7 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
     ["README.md", false],
     ["README.zh-CN.md", false],
     ["CHANGELOG.md", false],
+    ["rules/AGENTS.md", false],
     ["skills/agy-solbar/SKILL.md", false],
     [".github/workflows/ci.yml", true],
   ];

@@ -247,6 +247,8 @@ agy-solbar/
 ├── assets/                    # Retina 效果预览、进度语义与主题对比截图
 ├── bin/
 │   └── statusline.sh          # POSIX sh 包装启动器（Unix 可选）
+├── rules/
+│   └── AGENTS.md              # 附带的插件体验规则（/swarm 留言板跟随对话语言与精炼摘要）
 ├── skills/agy-solbar/         # 附带的插件 Skill
 ├── src/
 │   ├── index.js               # 极薄 stdin 热路径入口（子命令按需动态加载）

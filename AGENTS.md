@@ -17,6 +17,7 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 - `scripts/check.js` — zero-dependency syntax, hygiene, layering DAG, and hot-path verifier (`npm run check`)
 - `assets/` — Retina preview, pacing semantics, and theme comparison screenshots
 - `plugin.json` — Antigravity plugin manifest
+- `rules/AGENTS.md` — bundled plugin experience rules (language-adaptive & banner-friendly `/swarm` board output)
 - `skills/agy-solbar/SKILL.md` — bundled plugin skill
 - `bin/statusline.sh` — optional POSIX `sh` launcher for Unix environments
 - `src/ansi.js` — truecolor / 256-color auto-downgrade ANSI helpers, unified `resolveColorLevel`, and zero-allocation CSI-skipping display-width calculation

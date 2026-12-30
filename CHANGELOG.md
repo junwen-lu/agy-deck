@@ -2,6 +2,11 @@
 
 All notable changes to `agy-solbar` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Bundled plugin experience rules (`rules/AGENTS.md`)**: When enabled as an Antigravity plugin, automatically keeps `/swarm` titles, briefs, board posts, and Overview plans aligned with the user's conversation language and leads posts with concise outcomes so the single-line Swarm banner stays scannable.
+
 ## [v0.3.0] - 2026-12-30
 
 ### Performance
