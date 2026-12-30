@@ -748,6 +748,66 @@ test("parsePayload single-pass turn resolution and idle state.json write suppres
       loadState(statePath).conversations["conv-no-quota"].lastSnapshot.savedAtMs,
       tModel
     );
+
+    // Watch-visible fields (transcript_path, vcs branch/dirty, task_count, tool_confirmation_pending,
+    // subagents, quota.disabled) all trigger immediate snapshot updates
+    const watchBase = {
+      ...noQuotaPayload,
+      cycle_mode: "plan",
+      dangerously_skip_permissions: true,
+      model: { id: "claude-opus-5-5-high", display_name: "Claude Opus 5.5 (High)" },
+    };
+    const watchTransitions = [
+      { label: "transcript_path", patch: { transcript_path: transcriptFile } },
+      { label: "vcs.branch", patch: { vcs: { branch: "feat/perf", dirty: false } } },
+      { label: "vcs.dirty", patch: { vcs: { branch: "feat/perf", dirty: true } } },
+      { label: "task_count", patch: { task_count: 2 } },
+      { label: "tool_confirmation_pending", patch: { tool_confirmation_pending: true } },
+      { label: "subagents", patch: { subagents: [{ id: "s1", status: "running" }] } },
+      { label: "subagents.status", patch: { subagents: [{ id: "s1", status: "done" }] } },
+      {
+        label: "quota.disabled",
+        patch: {
+          quota: {
+            "gemini-5h": {
+              remaining_fraction: 0.9,
+              reset_time: "2026-12-30T17:00:00Z",
+              disabled: false,
+            },
+          },
+        },
+      },
+      {
+        label: "quota.disabled=true",
+        patch: {
+          quota: {
+            "gemini-5h": {
+              remaining_fraction: 0.9,
+              reset_time: "2026-12-30T17:00:00Z",
+              disabled: true,
+            },
+          },
+        },
+      },
+    ];
+    let curWatch = watchBase;
+    let curTime = tModel;
+    for (const step of watchTransitions) {
+      curWatch = { ...curWatch, ...step.patch };
+      curTime += 5_000;
+      parsePayload(curWatch, { persistState: true, stateFilePath: statePath, nowMs: curTime });
+      assert.equal(
+        loadState(statePath).conversations["conv-no-quota"].lastSnapshot.savedAtMs,
+        curTime,
+        `expected immediate snapshot update on ${step.label}`
+      );
+    }
+
+    // Subsequent identical payload still suppresses disk writes
+    fs.utimesSync(statePath, sentinelTime, sentinelTime);
+    const quietMtime = fs.statSync(statePath).mtimeMs;
+    parsePayload(curWatch, { persistState: true, stateFilePath: statePath, nowMs: curTime + 20_000 });
+    assert.equal(fs.statSync(statePath).mtimeMs, quietMtime);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

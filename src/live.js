@@ -3,7 +3,7 @@ import path from "node:path";
 import { resolveColorLevel, style } from "./ansi.js";
 import { DEFAULT_CONFIG } from "./config.js";
 import { formatCacheTtl, formatWallClock } from "./format.js";
-import { parsePayload } from "./parse.js";
+import { parsePayload } from "./parse-core.js";
 import { renderStatusline } from "./render.js";
 import { getStateFilePath, loadState } from "./state.js";
 import { resolveTheme } from "./theme.js";

@@ -261,8 +261,8 @@ export function normalizeThemeName(name) {
   if (typeof name !== "string") return null;
   const key = name.trim().toLowerCase();
   if (!key) return null;
-  const resolved = THEME_ALIASES[key] || key;
-  return resolved in THEMES ? resolved : null;
+  const resolved = Object.hasOwn(THEME_ALIASES, key) ? THEME_ALIASES[key] : key;
+  return Object.hasOwn(THEMES, resolved) ? resolved : null;
 }
 
 export function listThemeNames() {
@@ -278,7 +278,11 @@ export function resolveTheme(name, overrides = null, noColor = false) {
   }
   const merged = { ...base };
   for (const [k, v] of Object.entries(overrides)) {
-    if (k in base && (v === null || (typeof v === "string" && /^#?[0-9a-fA-F]{6}$/.test(v)))) {
+    if (
+      Object.hasOwn(base, k) &&
+      k !== "name" &&
+      (v === null || (typeof v === "string" && /^#?[0-9a-fA-F]{6}$/.test(v)))
+    ) {
       merged[k] = v;
     }
   }

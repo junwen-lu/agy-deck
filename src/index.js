@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { normalizeColorLevel } from "./ansi.js";
 import { loadConfig } from "./config.js";
-import { parsePayload } from "./parse.js";
+import { parsePayload } from "./parse-core.js";
 import { renderStatusline } from "./render.js";
 import { resolveTheme } from "./theme.js";
 

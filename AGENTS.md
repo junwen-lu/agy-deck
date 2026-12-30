@@ -16,19 +16,24 @@ Bespoke Antigravity CLI (`agy`) statusline plugin designed for complete visual a
 - `plugin.json` — Antigravity plugin manifest
 - `skills/agy-solbar/SKILL.md` — bundled plugin skill
 - `bin/statusline.sh` — optional POSIX `sh` launcher for Unix environments
-- `src/ansi.js` — truecolor / 256-color auto-downgrade ANSI helpers and visible display-width calculation
-- `src/config.js` — config file (`~/.config/agy-solbar/config.json`) & `AGY_SOLBAR_*` env loader
+- `src/ansi.js` — truecolor / 256-color auto-downgrade ANSI helpers, unified `resolveColorLevel`, and zero-allocation CSI-skipping display-width calculation
+- `src/fs-utils.js` — shared `expandHome`, `readJsonObject`, and atomic JSON persistence (`writeJsonAtomic`)
+- `src/format.js` — pure token, quota, duration, wall-clock, TPS, and effort label formatters
+- `src/config.js` — declarative `CONFIG_SCHEMA` powering `~/.config/agy-solbar/config.json`, `AGY_SOLBAR_*` env loading, and `set` / `unset` validation
 - `src/pricing.js` — per-model API list-price table and equivalent USD cost estimation
-- `src/theme.js` — built-in theme palettes (default tuned for Solarized Dark `#002b36`)
-- `src/transcript.js` — fast mtime-cached `transcript.jsonl` analyzer (turns, cache hit, cumulative tokens, delta, duration)
-- `src/state.js` — fail-open local cache for quota burn-rate sampling & turn completion timing
-- `src/quota.js` — active quota group detection, dynamic multi-bucket selection, burn-rate ETA
-- `src/parse.js` — normalizes `agy` stdin JSON payload + demo sample payloads
+- `src/theme.js` — built-in theme palettes (default tuned for Solarized Dark `#002b36`) with prototype-safe lookup and override merging
+- `src/transcript.js` — byte-offset incremental `transcript.jsonl` analyzer with 3-turn rolling cache (turns, cache hit, cumulative tokens, delta, duration, TPS)
+- `src/state.js` — fail-open local cache for quota burn-rate sampling, incremental transcript cursor, & turn completion timing
+- `src/quota.js` — active quota group detection, dynamic multi-bucket selection, burn-rate ETA, and shared `clampPct`
+- `src/parse-core.js` — hot-path `agy` stdin JSON normalizer with single-pass turn resolution & diff-based snapshot persistence
+- `src/demo.js` — demo sample payloads for `--demo` / `doctor` / `styles` (excluded from stdin hot path)
+- `src/parse.js` — backward-compatible barrel re-exporting `parse-core.js` + `demo.js`
 - `src/render.js` — 4-line visual layout (dynamic mode + tokens + TPS row, context, quota, session), 8-cell seamless 3-tone solid bar / configurable & ASCII meters, width-aware degradation
 - `src/live.js` — universal read-only live session resolver for `cache-ttl` and `watch` subcommands
 - `src/setup.js` — interactive `init` / `uninstall` wizard for `agy` `settings.json` (with confirmation, backup, and `--dry-run`)
-- `src/index.js` — cross-platform CLI entrypoint (`init`, `uninstall`, `set`, `unset`, `styles`, `render --demo`, `cache-ttl`, `watch`, `themes`, `config`, `doctor`, stdin pipe)
-- `tests/statusline.test.js` — `node:test` verification suite
+- `src/commands.js` — lazy-loaded subcommand handlers (`init`, `uninstall`, `set`, `unset`, `styles`, `render --demo`, `cache-ttl`, `watch`, `themes`, `config`, `doctor`)
+- `src/index.js` — lightweight hot-path CLI entrypoint (loads only 5 hot-path modules on `stdin`, dynamically imports `commands.js` for subcommands)
+- `tests/` — `node:test` verification suite (`statusline.test.js`, `perf-engine.test.js`, `config-schema.test.js`, `cli-hotpath.test.js`)
 
 ## Rules
 

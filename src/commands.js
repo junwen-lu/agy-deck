@@ -4,7 +4,7 @@ import { normalizeColorLevel, resolveColorLevel, style, visibleWidth } from "./a
 import { loadConfig, VALID_BAR_STYLES, writeConfigSetting } from "./config.js";
 import { samplePayload } from "./demo.js";
 import { renderLiveWatchFrame, resolveCacheTtlStatus } from "./live.js";
-import { parsePayload } from "./parse.js";
+import { parsePayload } from "./parse-core.js";
 import { BAR_STYLES, renderBar, renderStatusline } from "./render.js";
 import { getStateFilePath, loadState } from "./state.js";
 import { listThemeNames, resolveTheme } from "./theme.js";

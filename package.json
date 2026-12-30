@@ -44,7 +44,7 @@
     "themes": "node src/index.js themes",
     "styles": "node src/index.js styles",
     "doctor": "node src/index.js doctor",
-    "test": "node --test tests/statusline.test.js"
+    "test": "node --test tests/"
   },
   "engines": {
     "node": ">=20.0.0"

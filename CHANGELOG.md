@@ -2,6 +2,21 @@
 
 All notable changes to `agy-solbar` are documented in this file.
 
+## [Unreleased]
+
+### Performance
+- **Byte-offset incremental `transcript.jsonl` parsing**: Tracks `byteOffset` + `ino` and reads only newly appended complete UTF-8 lines instead of re-reading and re-parsing the entire transcript on every turn (~75x faster on real 1.5MB–15MB transcripts), with automatic fallback on file truncation, inode rotation, or schema upgrade (`schemaVersion = 5`).
+- **3-turn rolling transcript cache**: Bounds per-conversation cached `turns` to the most recent 3 turns while preserving exact cumulative `turnCount`, token totals, cache hit rate, compaction deltas, and USD costs (~12x–125x smaller per-conversation cache in `state.json`).
+- **Hot-path lazy CLI loading**: Slimmed `src/index.js` from 561 lines to ~100 lines and split subcommands into `src/commands.js` and demo fixtures into `src/demo.js`, keeping `commands.js`, `setup.js`, `live.js`, `demo.js`, and `node:readline` completely out of the `stdin` hot-path ESM import graph.
+- **Idle disk-write suppression & single-pass turn resolution**: Replaced unconditional 15s idle `lastSnapshot` rewrites with field/quota diffing (plus 60s refresh only when relative-only quotas lack `reset_time`) and eliminated duplicate `resolveTurnMetrics` calls via `peekTurnCursor`.
+- **Zero-allocation CSI skipping in `visibleWidth`**: Single-pass scanner skips SGR escape codes without intermediate regex string allocation.
+
+### Refactored
+- **Declarative `CONFIG_SCHEMA` (`src/config.js`)**: Unified JSON file, `AGY_SOLBAR_*` env, and `set` / `unset` validation/coercion across all 18 canonical keys (including `autoCompactRatio`) with prototype-key safety (`Object.hasOwn`).
+- **Shared foundational utilities**: Extracted `src/fs-utils.js` (`expandHome`, `readJsonObject`, `writeJsonAtomic`), `src/format.js` (12 pure formatters, re-exported by `src/render.js`), `src/parse-core.js` (re-exported by `src/parse.js`), and unified `resolveColorLevel` in `src/ansi.js` + `clampPct` in `src/quota.js`.
+- **Theme cleanup & hardening (`src/theme.js`)**: Removed unused `paceNeedle` / `paceOverNeedle` fields across all 9 themes and hardened theme lookup/override merging with `Object.hasOwn`.
+- **Expanded test suite (`tests/`)**: Added dedicated `perf-engine.test.js`, `config-schema.test.js`, and `cli-hotpath.test.js` suites while keeping 100% public export compatibility.
+
 ## [v0.2.0] - 2026-12-30
 
 ### Added

@@ -277,14 +277,44 @@ test("src/index.js static import hygiene keeps non-hot-path modules out of the s
     );
   }
 
-  // Must ONLY statically import the 5 hot-path modules
+  // Must ONLY statically import the 5 hot-path modules (parse-core avoids demo.js)
   assert.deepEqual(staticImports.slice().sort(), [
     "./ansi.js",
     "./config.js",
-    "./parse.js",
+    "./parse-core.js",
     "./render.js",
     "./theme.js",
   ]);
+
+  // Verify the ENTIRE transitive static ESM import/export graph from src/index.js
+  // excludes demo.js, commands.js, setup.js, live.js, and readline.
+  const visited = new Set();
+  const stack = [CLI_ENTRY];
+  const staticSpecRe = /^\s*(?:import|export)\b[^;\n]*?\bfrom\s+["']([^"']+)["']/gm;
+  while (stack.length > 0) {
+    const file = stack.pop();
+    if (visited.has(file)) continue;
+    visited.add(file);
+    const content = fs.readFileSync(file, "utf8");
+    for (const m of content.matchAll(staticSpecRe)) {
+      const spec = m[1];
+      assert.ok(
+        !spec.includes("readline"),
+        `Hot-path transitive graph must not import ${spec} (from ${path.basename(file)})`
+      );
+      if (spec.startsWith(".")) {
+        const resolved = path.resolve(path.dirname(file), spec);
+        if (!visited.has(resolved)) stack.push(resolved);
+      }
+    }
+  }
+  const reachableFiles = [...visited].map((p) => path.basename(p)).sort();
+  for (const coldFile of ["demo.js", "commands.js", "setup.js", "live.js", "parse.js"]) {
+    assert.ok(
+      !reachableFiles.includes(coldFile),
+      `Cold module ${coldFile} must not be statically reachable from src/index.js (got: ${reachableFiles.join(", ")})`
+    );
+  }
 
   // Must dynamically import ./commands.js on demand
   assert.match(indexSrc, /await\s+import\(\s*["']\.\/commands\.js["']\s*\)/);

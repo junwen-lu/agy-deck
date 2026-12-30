@@ -629,4 +629,20 @@ test("themes: all 9 themes have consistent keys, no dead paceNeedle/paceOverNeed
   assert.equal(overridden.barTrackBg, "#334455");
   assert.equal("paceNeedle" in overridden, false);
   assert.equal("paceOverNeedle" in overridden, false);
+
+  // Prototype-key safety in normalizeThemeName and resolveTheme
+  assert.equal(normalizeThemeName("__proto__"), null);
+  assert.equal(normalizeThemeName("toString"), null);
+  assert.equal(normalizeThemeName("constructor"), null);
+  assert.equal(normalizeThemeName("hasOwnProperty"), null);
+
+  const maliciousOverrides = JSON.parse(
+    '{"__proto__":null,"toString":"#ff0000","constructor":"#00ff00","name":"#112233","ok":"#445566"}'
+  );
+  const safeTheme = resolveTheme("dracula", maliciousOverrides);
+  assert.equal(safeTheme.name, "dracula");
+  assert.equal(safeTheme.ok, "#445566");
+  assert.equal(Object.getPrototypeOf(safeTheme), Object.prototype);
+  assert.equal(typeof safeTheme.toString, "function");
+  assert.equal(safeTheme.constructor, Object);
 });

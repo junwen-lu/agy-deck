@@ -251,20 +251,24 @@ agy-solbar/
 │   └── statusline.sh          # Optional POSIX sh wrapper for Unix
 ├── skills/agy-solbar/         # Bundled Antigravity skill
 ├── src/
-│   ├── index.js               # Cross-platform CLI entrypoint
+│   ├── index.js               # Thin stdin hot-path entrypoint (lazy-loads subcommands)
+│   ├── commands.js            # Lazy-loaded CLI subcommands (init/set/styles/watch/doctor)
 │   ├── setup.js               # Safe interactive init / uninstall wizard
-│   ├── ansi.js                # Truecolor / 256-color downgrade & CJK width math
-│   ├── config.js              # Config file & AGY_SOLBAR_* env loader
+│   ├── fs-utils.js            # Shared expandHome, readJsonObject & atomic JSON writes
+│   ├── ansi.js                # Truecolor / 256-color downgrade & zero-alloc CJK width math
+│   ├── format.js              # Pure token, quota, duration, wall-clock & TPS formatters
+│   ├── config.js              # Declarative CONFIG_SCHEMA for file, env & CLI config
 │   ├── theme.js               # 9 curated terminal themes
 │   ├── pricing.js             # List-price table & USD cost estimator
-│   ├── transcript.js          # mtime-cached transcript.jsonl analyzer
-│   ├── state.js               # Local burn-rate & turn-timing cache
+│   ├── transcript.js          # Byte-offset incremental transcript.jsonl analyzer
+│   ├── state.js               # Local burn-rate, cursor & turn-timing cache
 │   ├── quota.js               # Active quota group detection & ETA engine
-│   ├── parse.js               # agy stdin JSON normalizer & demo fixtures
+│   ├── parse-core.js          # Hot-path agy stdin JSON normalizer
+│   ├── demo.js                # Demo sample payloads (excluded from stdin hot path)
+│   ├── parse.js               # Compatibility barrel re-exporting parse-core + demo
 │   ├── render.js              # 4-line layout, meters & narrow-width degradation
 │   └── live.js                # Read-only session resolver for cache-ttl / watch
-└── tests/
-    └── statusline.test.js     # node:test verification suite
+└── tests/                     # node:test suite (statusline, perf-engine, config-schema, cli-hotpath)
 ```
 
 ## Changelog & License

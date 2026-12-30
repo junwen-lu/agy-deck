@@ -302,7 +302,8 @@ export function updateConversationTiming(
       conv.transcriptCache.size !== transcriptCache.size ||
       conv.transcriptCache.byteOffset !== transcriptCache.byteOffset ||
       conv.transcriptCache.ino !== transcriptCache.ino ||
-      conv.transcriptCache.path !== transcriptCache.path)
+      conv.transcriptCache.path !== transcriptCache.path ||
+      conv.transcriptCache.parsed?.schemaVersion !== transcriptCache.parsed?.schemaVersion)
   ) {
     conv.transcriptCache = transcriptCache;
     dirty = true;

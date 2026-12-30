@@ -249,20 +249,24 @@ agy-solbar/
 │   └── statusline.sh          # POSIX sh 包装启动器（Unix 可选）
 ├── skills/agy-solbar/         # 附带的插件 Skill
 ├── src/
-│   ├── index.js               # 跨平台 CLI 入口（stdin 渲染 / init / uninstall / set / unset / styles / --demo / watch / cache-ttl / themes / config / doctor）
+│   ├── index.js               # 极薄 stdin 热路径入口（子命令按需动态加载）
+│   ├── commands.js            # 按需加载的子命令分发（init / set / styles / watch / doctor 等）
 │   ├── setup.js               # 安全交互式安装与卸载向导（含自动备份与 --dry-run）
-│   ├── pricing.js             # 各模型按量参考单价表与等值美元估算
-│   ├── config.js              # 默认配置、JSON 文件与环境变量加载
+│   ├── fs-utils.js            # 统一 expandHome、JSON 安全读取与原子写入
+│   ├── ansi.js                # Truecolor / 256 色自动降级与零分配 CJK 宽度计算
+│   ├── format.js              # Token、额度、耗时、时刻与 TPS 纯格式化函数
+│   ├── config.js              # 声明式 CONFIG_SCHEMA（统一文件、环境变量与 set/unset 校验）
 │   ├── theme.js               # 9 套内置配色表（默认 Solarized Dark）
-│   ├── transcript.js          # transcript.jsonl 快速解析（轮次/时长/缓存命中/增量/累计 Token）
-│   ├── state.js               # 本地状态缓存（额度消耗斜率采样 & 轮次计时）
+│   ├── pricing.js             # 各模型按量参考单价表与等值美元估算
+│   ├── transcript.js          # 字节偏移增量 transcript.jsonl 解析器（3 轮滚动缓存）
+│   ├── state.js               # 本地状态缓存（额度消耗斜率采样、增量游标与轮次计时）
 │   ├── quota.js               # 多桶识别、动态三段筛选与耗尽预测
-│   ├── parse.js               # agy stdin JSON 标准化与示例数据
+│   ├── parse-core.js          # 热路径 agy stdin JSON 标准化与差分快照持久化
+│   ├── demo.js                # 示例数据生成（不进入 stdin 热路径）
+│   ├── parse.js               # 兼容层入口（转发 parse-core 与 demo）
 │   ├── render.js              # 动态模式行 + 3 行指标排版、8 格无缝三色方条/多风格/ASCII 进度条与窄屏降级
-│   ├── live.js                # 跨终端实时会话查询与定时刷新（cache-ttl / watch）
-│   └── ansi.js                # Truecolor / 256 色自动降级与 CJK 显示宽度计算
-└── tests/
-    └── statusline.test.js     # node:test 单元测试
+│   └── live.js                # 跨终端实时会话查询与定时刷新（cache-ttl / watch）
+└── tests/                     # node:test 测试套件（statusline / perf-engine / config-schema / cli-hotpath）
 ```
 
 ## 更新日志与开源协议
