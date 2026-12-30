@@ -47,6 +47,28 @@ The default `gauge` meter uses 8 seamless foreground `■` cells (12.5% per cell
 
 ![agy-deck built-in themes](./assets/themes.png)
 
+## Usage Analytics, Interactive TUI & Native `/stats` Plugin
+
+Track token consumption, prompt-cache savings, cache hit rates, and equivalent API spend across local Antigravity transcripts (with zero-dependency read-only `conversation_summaries.db` attribution on Node 22.5+, symlink project deduplication, and incremental `stats-cache.json` caching):
+
+![agy-deck interactive usage & cost dashboard](./assets/stats-en.png)
+
+### Install as an Antigravity Plugin (unlocks `/stats`, hooks & `/swarm` rules)
+
+```bash
+# Install directly from GitHub
+agy plugin install https://github.com/junwen-lu/agy-deck
+
+# Or link a local clone for development
+ln -s /path/to/agy-deck ~/.gemini/config/plugins/agy-deck
+```
+
+Once enabled, `agy-deck` registers `/stats` and `/agy-deck` in Antigravity's `/` menu, bundles language-adaptive `/swarm` rules, and adapts automatically across host surfaces (`hookMode: "auto"`):
+- **Antigravity App / IDE**: intercepts pure local commands (`/stats`, `/stats today`, `/stats models 30d`, `/stats projects all`, `/agy-deck doctor`, `/agy-deck hook`, `/agy-deck set ...`) in `PreInvocation` to render inline Markdown with **0 LLM tokens** (`inline`).
+- **Antigravity CLI (`agy`)**: automatically switches to zero-tool pre-computed `systemMessage` injection (`inject`) with zero permission prompts, while natural-language questions and `/stats -i` / `/stats switch` open the interactive in-chat view/range/source switcher.
+- **Interactive Terminal TUI**: run `agy-deck stats -i` (`npm run stats:tui`) for instant keyboard navigation (`←/→` or `1–7` views, `t` range, `s` source, `l` lang, `r` refresh, `q` quit).
+- **Switch hook mode anytime**: `/agy-deck hook auto|inline|inject|passthrough` or `agy-deck hook <mode>`.
+
 ## Highlights
 
 - **Top Mode Row (Shift+Tab, YOLO, Cumulative Tokens & TPS)**: Reflects live `cycle_mode` (`auto` / `plan` / `accept-edits` / `default`) and `--dangerously-skip-permissions` / `always-proceed` status, followed by cumulative session input/output tokens (`↑in ↓out`) and last-turn generation throughput (`tok/s`, excluding tool execution and human wait time). Gracefully degrades on narrow terminals and falls back to Row 3 when `modeRow` is hidden.

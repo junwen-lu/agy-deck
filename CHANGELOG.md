@@ -2,10 +2,10 @@
 
 All notable changes to `agy-deck` (formerly `agy-solbar`) are documented in this file.
 
-## [Unreleased]
+## [v0.4.0] - 2026-12-30
 
 ### Changed
-- **Rebranded to `agy-deck`**: Renamed package, plugin manifest, CLI primary bin (`agy-deck`, keeping `agy-solbar` as a compatibility alias), skill (`skills/agy-deck/SKILL.md`), config/cache defaults (`~/.config/agy-deck/config.json`, `~/.cache/agy-deck/state.json`), and `AGY_DECK_*` env vars while preserving automatic read fallback for legacy `~/.config/agy-solbar/config.json`, `~/.cache/agy-solbar/state.json`, and `AGY_SOLBAR_*` variables.
+- **Rebranded to `agy-deck`**: Renamed package, plugin manifest, CLI primary bin (`agy-deck`, keeping `agy-solbar` as a compatibility alias), skill (`skills/agy-deck/SKILL.md`), config/cache defaults (`~/.config/agy-deck/config.json`, `~/.cache/agy-deck/state.json`), `LICENSE` copyright holder, and `AGY_DECK_*` env vars while preserving automatic read fallback for legacy `~/.config/agy-solbar/config.json`, `~/.cache/agy-solbar/state.json`, and `AGY_SOLBAR_*` variables.
 
 ### Added
 - **Native cross-surface `/stats` & `/agy-deck` slash commands (`skills/stats/SKILL.md` + `hooks.json` + `src/hook.js`)**: Registers `/stats` directly in Antigravity's `/` autocomplete menu and adapts automatically per host surface (`hookMode: "auto"` / `AGY_DECK_HOOK_MODE=auto|inline|inject|passthrough`, switchable via `/agy-deck hook <mode>` or `agy-deck hook <mode>`):
@@ -13,7 +13,10 @@ All notable changes to `agy-deck` (formerly `agy-solbar`) are documented in this
   - **Antigravity CLI (`agy`)**: automatically switches to zero-tool pre-computed `systemMessage` injection (`inject`) so `agy` CLI (which hides `SYSTEM_MESSAGE` steps in TUI and `-p` mode) renders the exact Markdown output cleanly with zero `run_command` roundtrips or permission prompts, while still passing natural-language follow-ups and interactive `/stats -i` / `/stats switch` menus through to the model.
   - Hardened CLI entry detection in `src/hook.js` and `scripts/check.js` with `fs.realpathSync` so symlinked plugin installs work reliably across macOS, Linux, and Windows.
 - **Local usage & cost analytics + interactive TUI (`agy-deck stats` & `agy-deck stats -i`)**: Scans local Antigravity `transcript.jsonl` logs, zero-dependency read-only `conversation_summaries.db` (`node:sqlite` on Node 22.5+, auto-fallback on Node 20), and `history.jsonl` workspace mappings (with symlink `realpathSync` project merging and parent-session inheritance) with `mtime` window pruning and persistent incremental caching (`stats-cache.json`) to render CJK-aligned terminal tables, GFM-safe Markdown (avoiding `~...~` strikethrough collisions), and an interactive keyboard-driven TUI (`←/→` or `1–7` views, `t` range, `s` source, `l` language, `r` refresh) across `today`, `daily`, `weekly`, `monthly`, `models`, `projects`, and `sessions` views—plus shorthand ranges (`7d`/`30d`/`all`), `--source=cli|app|ide|all`, `--project`, `--model`, `--json`, and `--csv` exports.
-- **Bundled plugin experience rules (`rules/AGENTS.md`)**: When enabled as an Antigravity plugin, automatically keeps `/swarm` titles, briefs, board posts, and Overview plans aligned with the user's conversation language and leads posts with concise outcomes so the single-line Swarm banner stays scannable.
+- **Bundled plugin experience rules (`rules/AGENTS.md`) & SVG logo (`assets/logo.svg`)**: Automatically keeps `/swarm` titles, briefs, board posts, and Overview plans aligned with the user's conversation language, leads posts with concise outcomes, and ships a vector plugin icon referenced by `plugin.json` plus Retina `/stats` TUI showcases (`assets/stats-en.png`, `assets/stats-zh.png`).
+
+### Fixed
+- **Cross-platform CI compatibility**: Switched `npm test` from `node --test tests/` to `node --test` (fixing `MODULE_NOT_FOUND` on Node 22 across Linux/macOS/Windows), normalized Windows path separators in `parseFileUriToPath` tests, and updated GitHub Actions workflows to `actions/checkout@v7` and `actions/setup-node@v7`.
 
 ## [v0.3.0] - 2026-12-30
 

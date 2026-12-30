@@ -45,6 +45,28 @@ Gemini 5小时 ■▒▒□□□□□ 9%   Gemini 本周 ■■■■■■▒
 
 ![agy-deck 内置主题对比](./assets/themes.png)
 
+## 本地用量账单、交互看板与原生 `/stats` 插件
+
+内置零依赖本地用量、缓存省钱与等值 API 账单分析引擎（Node 22.5+ 只读接入 `conversation_summaries.db` 补全 99%+ 项目与标题归因，自动合并软链接重复路径，增量写入 `stats-cache.json`）：
+
+![agy-deck 交互式用量与账单看板](./assets/stats-zh.png)
+
+### 安装为 Antigravity 插件（解锁 `/stats`、钩子与 `/swarm` 规则）
+
+```bash
+# 直接从 GitHub 安装插件
+agy plugin install https://github.com/junwen-lu/agy-deck
+
+# 或将本地克隆软链接到插件目录
+ln -s /path/to/agy-deck ~/.gemini/config/plugins/agy-deck
+```
+
+启用插件后，自动在 `/` 菜单注册 `/stats` 与 `/agy-deck` 命令、加载 `/swarm` 留言板语言适配规则，并按运行端自适应（默认 `hookMode: "auto"`）：
+- **Antigravity App / IDE**：纯本地命令（`/stats`、`/stats 今日`、`/stats models 30d`、`/stats projects all`、`/agy-deck doctor`、`/agy-deck hook`、`/agy-deck set ...`）由 `PreInvocation` 钩子以 **0 Token** 内联秒出（`inline`）。
+- **Antigravity CLI (`agy`)**：自动切换为零工具预计算注入（`inject`，0 权限弹窗、单轮原样直出）；自然语言追问或 `/stats -i` / `/stats 切换` 则在聊天内弹出交互切换菜单。
+- **终端交互看板**：运行 `agy-deck stats -i`（或 `npm run stats:tui`）即可键盘秒切 7 个视图（`←/→` 或 `1–7`）、时间范围（`t`）、来源（`s`）、中英文（`l`）与强制刷新（`r`）。
+- **随时切换 Hook 模式**：`/agy-deck hook auto|inline|inject|passthrough` 或终端运行 `agy-deck hook <mode>`。
+
 ### 核心能力
 
 - **顶部模式行（联动 Shift + Tab、YOLO、累计 Token 与实时 TPS）**：实时响应 `agy` 的 `cycle_mode`（`auto` / `plan` / `accept-edits` / `default`）与 `--dangerously-skip-permissions` / `always-proceed` 状态，切换显示 `⏵⏵ bypass permissions on`、`⏸ plan mode on`、`⏵⏵ accept edits on`、`⏵⏵ auto mode on`、`▸ default mode`，并在右侧紧跟会话累计输入/输出 Token（`↑入 ↓出`）与上一轮生成速度（`tok/s`，自动剔除工具执行和人工等待耗时；窄屏优先精简提示语，若隐藏模式行则自动回退到第 3 行）。

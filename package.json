@@ -1,6 +1,6 @@
 {
   "name": "agy-deck",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Zero-dependency cross-platform cockpit & enhancement suite for Google Antigravity CLI (agy)",
   "author": "junwen-lu <https://github.com/junwen-lu>",
   "homepage": "https://github.com/junwen-lu/agy-deck#readme",
@@ -22,6 +22,7 @@
     "src/",
     "rules/",
     "skills/",
+    "assets/logo.svg",
     "hooks.json",
     "plugin.json",
     "README.md",
@@ -51,7 +52,7 @@
     "styles": "node src/index.js styles",
     "doctor": "node src/index.js doctor",
     "check": "node scripts/check.js",
-    "test": "node --test tests/",
+    "test": "node --test",
     "verify": "npm run check && npm test"
   },
   "engines": {

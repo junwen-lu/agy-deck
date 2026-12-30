@@ -2,7 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-deck",
   "displayName": "agy-deck",
-  "version": "0.3.0",
+  "version": "0.4.0",
+  "logo": "assets/logo.svg",
   "description": "Zero-dependency cross-platform cockpit & enhancement suite for Google Antigravity CLI (agy).",
   "author": {
     "name": "junwen-lu",
