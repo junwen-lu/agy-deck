@@ -36,7 +36,7 @@ Chinese labels (`lang: "zh"`, default) and English labels (`lang: "en"` / `--en`
 
 - **Top Mode Row (Shift+Tab, YOLO, Cumulative Tokens & TPS)**: Reflects live `cycle_mode` (`auto` / `plan` / `accept-edits` / `default`) and `--dangerously-skip-permissions` / `always-proceed` status, followed by cumulative session input/output tokens (`↑in ↓out`) and last-turn generation throughput (`tok/s`, excluding tool execution and human wait time). Gracefully degrades on narrow terminals and falls back to Row 3 when `modeRow` is hidden.
 - **Context & Model Row**: 5-cell parallelogram progress bar (`▰`/`▱`), used/limit tokens, remaining budget before auto-compaction (aligned with `agy` v1.5.30+ `used_percentage` and `AGY_CLI_AUTO_COMPACT_OVERRIDE`), last-turn context delta from `transcript.jsonl`, and provider-tinted model badges (`✦` Gemini / `✻` Claude / `◎` OpenAI + tiered effort highlighting).
-- **Multi-Bucket Quota & Burn-Rate ETA Row**: Displays used percentages across active 5h/weekly quota pools with dual-tone pacing meters (dim solid cells show elapsed cycle time you haven't spent yet; over-pace cells escalate in color without breaking the 5-cell bar), dynamically appends secondary provider pools once consumed, and predicts exhaustion time via local consumption slope.
+- **Multi-Bucket Quota & Burn-Rate ETA Row**: Displays used percentages across active 5h/weekly quota pools with refined dual-tone pacing meters (only spent quota is solid `▰`; elapsed unused cycle time is subtly highlighted as hollow `▱` vs. dimmed future `▱`, with 5 built-in `barStyle` presets: `parallelogram`, `line`, `block`, `shade`, `dot`), dynamically appends secondary provider pools once consumed, and predicts exhaustion time via local consumption slope.
 - **Session Metrics Row**: Tracks session duration, turn count, prompt-cache hit rate with **wall-clock expiry time** (`(exp 15:05)` — never goes stale while idle; highlights `(expired)` on refresh after expiry), last-turn duration, and equivalent USD spend (prefers `agy`'s `cost.total_usd` with local list-price fallback).
 - **Universal Terminal & OS Compatibility**:
   - Works natively on **macOS, Linux, and Windows** (Node.js >= 20, zero runtime dependencies);
@@ -158,6 +158,7 @@ Generate a starter config with `node src/index.js config > ~/.config/agy-solbar/
 | :--- | :--- | :--- |
 | `AGY_SOLBAR_LANG` | `en` \| `zh` | Switch label language |
 | `AGY_SOLBAR_THEME` | `solarized-dark` \| `solarized-light` \| `nord` \| `catppuccin` \| `tokyo-night` \| `mono` | Built-in color theme |
+| `AGY_SOLBAR_BAR_STYLE` | `parallelogram` \| `line` \| `block` \| `shade` \| `dot` | Built-in progress bar cell style |
 | `AGY_SOLBAR_COLOR_LEVEL` | `auto` \| `truecolor` \| `256` \| `none` | Override ANSI color capability |
 | `AGY_SOLBAR_ASCII` | `1` \| `0` | Pure ASCII symbols fallback |
 | `AGY_SOLBAR_COMPACT` | `1` \| `0` | Hide secondary detail fields |

@@ -92,6 +92,10 @@ function parseCliFlags(args) {
       overrides.theme = arg.slice("--theme=".length);
     } else if (arg === "--theme" && args[i + 1]) {
       overrides.theme = args[++i];
+    } else if (arg.startsWith("--bar-style=")) {
+      overrides.barStyle = arg.slice("--bar-style=".length);
+    } else if (arg === "--bar-style" && args[i + 1]) {
+      overrides.barStyle = args[++i];
     } else if (arg.startsWith("--width=")) {
       const w = Number.parseInt(arg.slice("--width=".length), 10);
       if (Number.isFinite(w) && w > 20) overrides._width = w;
@@ -303,6 +307,7 @@ async function main() {
     console.log("");
     console.log("Flags:");
     console.log("  --theme=<name>          solarized-dark | solarized-light | nord | catppuccin | tokyo-night | mono");
+    console.log("  --bar-style=<name>      parallelogram | line | block | shade | dot");
     console.log("  --compact               Hide secondary detail fields");
     console.log("  --model / --no-model    Show or hide model name on row 1");
     console.log("  --yolo                  Simulate YOLO (--dangerously-skip-permissions) badge");

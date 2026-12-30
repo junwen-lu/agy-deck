@@ -195,29 +195,38 @@ export function formatCacheTtl(
     : `(约剩${cd}${clockSuffix})`;
 }
 
+export const BAR_STYLES = {
+  parallelogram: { filled: "▰", elapsed: "▱", empty: "▱" },
+  line: { filled: "━", elapsed: "━", empty: "─" },
+  block: { filled: "■", elapsed: "□", empty: "□" },
+  shade: { filled: "█", elapsed: "▒", empty: "░" },
+  dot: { filled: "●", elapsed: "○", empty: "○" },
+};
+
 export function renderBar(
   pct,
   width,
   fillColor,
   trackColor,
-  glyphs = { filled: "▰", empty: "▱" },
+  glyphs = { filled: "▰", elapsed: "▱", empty: "▱" },
   colorLevel = "truecolor",
   pacing = null
 ) {
   const clamped = Math.max(0, Math.min(100, pct));
   const filledCount = Math.round((clamped / 100) * width);
   const emptyCount = Math.max(0, width - filledCount);
+  const elapsedGlyph = glyphs.elapsed || glyphs.empty;
 
   if (
-    colorLevel !== "none" &&
     pacing &&
     typeof pacing.expectedPct === "number" &&
     Number.isFinite(pacing.expectedPct) &&
-    pacing.elapsedColor
+    (colorLevel !== "none" || elapsedGlyph !== glyphs.empty)
   ) {
     const clampedExpected = Math.max(0, Math.min(100, pacing.expectedPct));
     const expectedCount = Math.max(0, Math.min(width, Math.round((clampedExpected / 100) * width)));
     const overColor = pacing.overColor || fillColor;
+    const elapsedColor = pacing.elapsedColor || trackColor;
 
     let out = "";
     if (filledCount <= expectedCount) {
@@ -227,8 +236,8 @@ export function renderBar(
         out += style(glyphs.filled.repeat(filledCount), { color: fillColor, colorLevel });
       }
       if (elapsedUnused > 0) {
-        out += style(glyphs.filled.repeat(elapsedUnused), {
-          color: pacing.elapsedColor,
+        out += style(elapsedGlyph.repeat(elapsedUnused), {
+          color: elapsedColor,
           colorLevel,
         });
       }
@@ -260,10 +269,31 @@ export function renderBar(
 
 function resolveVisualSymbols(config) {
   const ascii = Boolean(config.ascii);
+  const stylePreset = BAR_STYLES[config.barStyle] || BAR_STYLES.parallelogram;
+  const hasCustomFilled = config.barFilled !== DEFAULT_CONFIG.barFilled;
+  const hasCustomEmpty = config.barEmpty !== DEFAULT_CONFIG.barEmpty;
+
+  const barFilled = hasCustomFilled
+    ? config.barFilled
+    : ascii
+      ? "#"
+      : stylePreset.filled;
+  const barEmpty = hasCustomEmpty
+    ? config.barEmpty
+    : ascii
+      ? "-"
+      : stylePreset.empty;
+  const barElapsed = hasCustomEmpty
+    ? config.barEmpty
+    : ascii
+      ? "-"
+      : stylePreset.elapsed;
+
   return {
     ascii,
-    barFilled: ascii && config.barFilled === DEFAULT_CONFIG.barFilled ? "#" : config.barFilled,
-    barEmpty: ascii && config.barEmpty === DEFAULT_CONFIG.barEmpty ? "-" : config.barEmpty,
+    barFilled,
+    barElapsed,
+    barEmpty,
     separator: ascii && config.separator === DEFAULT_CONFIG.separator ? " | " : config.separator,
     modeForward: ascii ? ">>" : "⏵⏵",
     modePause: ascii ? "||" : "⏸",
@@ -310,7 +340,11 @@ function fitParts(items, sep, maxWidth) {
 
 function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compactReset = false }) {
   const isEn = config.lang === "en";
-  const glyphs = { filled: symbols.barFilled, empty: symbols.barEmpty };
+  const glyphs = {
+    filled: symbols.barFilled,
+    elapsed: symbols.barElapsed,
+    empty: symbols.barEmpty,
+  };
   const paint = (text, opts = {}) => style(text, { ...opts, colorLevel });
   const sep = paint(symbols.separator, { color: theme.sep });
 
