@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { expandHome, writeJsonAtomic } from "./fs-utils.js";
 
 const STATE_VERSION = 1;
 const MAX_CONVERSATIONS = 16;
@@ -17,15 +18,6 @@ function emptyState() {
     modelCeilings: {},
     lastContext: null,
   };
-}
-
-function expandHome(filePath) {
-  if (typeof filePath !== "string" || !filePath) return filePath;
-  if (filePath === "~") return os.homedir();
-  if (filePath.startsWith("~/") || filePath.startsWith("~\\")) {
-    return path.join(os.homedir(), filePath.slice(2));
-  }
-  return filePath;
 }
 
 export function getStateFilePath(env = process.env) {
@@ -66,31 +58,11 @@ export function loadState(stateFilePath) {
 
 export function saveState(stateFilePath, state) {
   if (!stateFilePath) return false;
-  const tmpPath = `${stateFilePath}.${process.pid}.${Date.now()}.tmp`;
-  const serialized = JSON.stringify(state);
   try {
-    const dir = path.dirname(stateFilePath);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(tmpPath, serialized, "utf8");
-    try {
-      fs.renameSync(tmpPath, stateFilePath);
-    } catch (renameErr) {
-      // On Windows, concurrent readers/writers can briefly lock the target during rename.
-      if (process.platform === "win32") {
-        fs.writeFileSync(stateFilePath, serialized, "utf8");
-      } else {
-        throw renameErr;
-      }
-    }
+    writeJsonAtomic(stateFilePath, state);
     return true;
   } catch {
     return false;
-  } finally {
-    try {
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-    } catch {
-      // Ignore best-effort cleanup failure
-    }
   }
 }
 
@@ -328,6 +300,8 @@ export function updateConversationTiming(
     (!conv.transcriptCache ||
       conv.transcriptCache.mtimeMs !== transcriptCache.mtimeMs ||
       conv.transcriptCache.size !== transcriptCache.size ||
+      conv.transcriptCache.byteOffset !== transcriptCache.byteOffset ||
+      conv.transcriptCache.ino !== transcriptCache.ino ||
       conv.transcriptCache.path !== transcriptCache.path)
   ) {
     conv.transcriptCache = transcriptCache;
