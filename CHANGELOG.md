@@ -2,13 +2,13 @@
 
 All notable changes to `agy-solbar` are documented in this file.
 
-## [Unreleased]
+## [v0.2.0] - 2026-12-30
 
 ### Added
 - **One-line config CLI (`set` / `unset`)**: Run `agy-solbar set theme dracula`, `agy-solbar set bar-style shade`, `agy-solbar set workspace true`, `agy-solbar unset <key>`, or `agy-solbar set --reset` to safely update `~/.config/agy-solbar/config.json` with validation, `--dry-run`, atomic writes, and corrupt-JSON protection.
 - **Live style gallery (`styles`)**: Run `agy-solbar styles` (`npm run styles`) to preview all 4 pacing states and all 8 built-in bar styles plus `--ascii` directly in your own terminal font.
-- **3 new terminal themes**: Added `dracula`, `gruvbox`, and `one-dark` (9 built-in palettes total) with theme alias normalization (`onedark`, `tokyonight`, `gruvbox-dark`).
-- **Community & CI polish**: Added `.github/ISSUE_TEMPLATE/bug_report.md` (prompting for `agy-solbar doctor` output) and added workflow `concurrency`, job timeouts, and docs-only `paths-ignore` in `.github/workflows/ci.yml`.
+- **3 new terminal themes**: Added `dracula`, `gruvbox`, and `one-dark` (9 built-in palettes total) with theme alias normalization (`onedark`, `tokyonight`, `gruvbox-dark`) and updated 8-theme Retina showcase (`assets/themes.png`).
+- **External status bar recipes & community templates**: Added copy-paste `cache-ttl` integration snippets for `tmux`, `WezTerm`, `SketchyBar`, and `Zellij` in both READMEs, added `.github/ISSUE_TEMPLATE/bug_report.md` (prompting for `agy-solbar doctor` output), and hardened `.github/workflows/ci.yml` with `concurrency`, job timeouts, and docs-only `paths-ignore`.
 
 ## [v0.1.1] - 2026-12-30
 

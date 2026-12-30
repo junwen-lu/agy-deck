@@ -150,6 +150,43 @@ node src/index.js config               # Dump effective merged JSON config
 1. **Inside `agy`'s statusline**: displays an immutable wall-clock timestamp `(exp 15:05)` / `(15:05过期)` so you can compare against your system clock with zero error even after sitting idle; when a later refresh occurs past expiry, it switches to `(expired)` in amber.
 2. **When you want a live ticking countdown**: run `agy-solbar watch --interval=30` in a side split, or plug `agy-solbar cache-ttl --cwd=<dir> [--json]` into `tmux`, `Zellij`, `WezTerm`, `iTerm2`, `SketchyBar`, or `Waybar`.
 
+<details>
+<summary>Copy-paste snippets for tmux, WezTerm, SketchyBar, and Zellij</summary>
+
+**tmux (`~/.tmux.conf`)**
+```tmux
+set -g status-interval 15
+set -g status-right '#(agy-solbar cache-ttl --cwd="#{pane_current_path}" --no-color --en) | %H:%M'
+```
+
+**WezTerm (`~/.wezterm.lua`)**
+```lua
+wezterm.on('update-right-status', function(window, pane)
+  local cwd = pane:get_current_working_dir()
+  if not cwd then return end
+  local ok, stdout = wezterm.run_child_process({
+    'agy-solbar', 'cache-ttl', '--cwd=' .. cwd.file_path, '--no-color', '--en',
+  })
+  if ok and stdout ~= '' then
+    window:set_right_status(stdout:gsub('%s+$', '') .. '  ')
+  end
+end)
+```
+
+**SketchyBar (`sketchybarrc`)**
+```sh
+sketchybar --add item agy_cache right \
+           --set agy_cache update_freq=15 \
+                 script='sketchybar --set "$NAME" label="$(agy-solbar cache-ttl --no-color --en)"'
+```
+
+**Zellij / any terminal split**
+```sh
+agy-solbar watch --interval=15 --cache-only --en
+```
+
+</details>
+
 ## Configuration
 
 Settings load from `~/.config/agy-solbar/config.json` (or `AGY_SOLBAR_CONFIG`) and can be overridden by environment variables.

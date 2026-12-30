@@ -149,6 +149,43 @@ node src/index.js config                       # 导出当前生效的完整 JSO
 1. **`agy` 主状态栏内**：默认只展示不会过时的**绝对过期时刻**（如 `(15:05过期)` / `(exp 15:05)`），静置多久都能对照系统时间零误差判断是否过期；一旦触发重绘且已超时，则标黄变为 `(已过期)`。
 2. **需要定时跳动的倒计时**：可在任意终端（iTerm2 / Ghostty / WezTerm / Kitty / Alacritty / Warp / Windows Terminal / VS Code / SSH）另开分屏运行 `agy-solbar watch --interval=30`，或用 `agy-solbar cache-ttl --cwd=<dir> [--json]` 接入 `tmux`、`Zellij`、`WezTerm`、`iTerm2 Status Bar`、`SketchyBar`、`Waybar` 等外层状态栏。
 
+<details>
+<summary>外层状态栏一键接入示例（tmux / WezTerm / SketchyBar / Zellij）</summary>
+
+**tmux (`~/.tmux.conf`)**
+```tmux
+set -g status-interval 15
+set -g status-right '#(agy-solbar cache-ttl --cwd="#{pane_current_path}" --no-color) | %H:%M'
+```
+
+**WezTerm (`~/.wezterm.lua`)**
+```lua
+wezterm.on('update-right-status', function(window, pane)
+  local cwd = pane:get_current_working_dir()
+  if not cwd then return end
+  local ok, stdout = wezterm.run_child_process({
+    'agy-solbar', 'cache-ttl', '--cwd=' .. cwd.file_path, '--no-color',
+  })
+  if ok and stdout ~= '' then
+    window:set_right_status(stdout:gsub('%s+$', '') .. '  ')
+  end
+end)
+```
+
+**SketchyBar (`sketchybarrc`)**
+```sh
+sketchybar --add item agy_cache right \
+           --set agy_cache update_freq=15 \
+                 script='sketchybar --set "$NAME" label="$(agy-solbar cache-ttl --no-color)"'
+```
+
+**Zellij / 任意终端分屏**
+```sh
+agy-solbar watch --interval=15 --cache-only
+```
+
+</details>
+
 ## 自定义配置
 
 支持两种方式（环境变量优先级高于配置文件）：
