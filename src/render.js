@@ -196,11 +196,20 @@ export function formatCacheTtl(
 }
 
 export const BAR_STYLES = {
-  parallelogram: { filled: "▰", elapsed: "▱", empty: "▱" },
-  line: { filled: "━", elapsed: "━", empty: "─" },
-  block: { filled: "■", elapsed: "□", empty: "□" },
-  shade: { filled: "█", elapsed: "▒", empty: "░" },
-  dot: { filled: "●", elapsed: "○", empty: "○" },
+  shade: {
+    filled: "█",
+    elapsed: "▒",
+    empty: "░",
+    left: "[",
+    right: "]",
+    elapsedMatchesFill: true,
+  },
+  square: { filled: "▪", elapsed: "▪", empty: "▫", left: "", right: "", elapsedMatchesFill: false },
+  parallelogram: { filled: "▰", elapsed: "▰", empty: "▱", left: "", right: "", elapsedMatchesFill: false },
+  line: { filled: "━", elapsed: "━", empty: "─", left: "", right: "", elapsedMatchesFill: false },
+  capsule: { filled: "▄", elapsed: "▄", empty: "▄", left: "", right: "", elapsedMatchesFill: false },
+  block: { filled: "■", elapsed: "■", empty: "□", left: "", right: "", elapsedMatchesFill: false },
+  dot: { filled: "●", elapsed: "●", empty: "·", left: "", right: "", elapsedMatchesFill: false },
 };
 
 export function renderBar(
@@ -208,68 +217,74 @@ export function renderBar(
   width,
   fillColor,
   trackColor,
-  glyphs = { filled: "▰", elapsed: "▱", empty: "▱" },
+  glyphs = { filled: "█", elapsed: "▒", empty: "░", left: "[", right: "]" },
   colorLevel = "truecolor",
   pacing = null
 ) {
   const clamped = Math.max(0, Math.min(100, pct));
   const filledCount = Math.round((clamped / 100) * width);
   const emptyCount = Math.max(0, width - filledCount);
-  const elapsedGlyph = glyphs.elapsed || glyphs.empty;
+  const elapsedGlyph = glyphs.elapsed || glyphs.filled;
+  const leftBracket = glyphs.left ? style(glyphs.left, { color: trackColor, colorLevel }) : "";
+  const rightBracket = glyphs.right ? style(glyphs.right, { color: trackColor, colorLevel }) : "";
+  const distinctElapsedGlyph =
+    elapsedGlyph !== glyphs.filled && elapsedGlyph !== glyphs.empty;
 
   if (
     pacing &&
     typeof pacing.expectedPct === "number" &&
     Number.isFinite(pacing.expectedPct) &&
-    (colorLevel !== "none" || elapsedGlyph !== glyphs.empty)
+    (colorLevel !== "none" || distinctElapsedGlyph)
   ) {
     const clampedExpected = Math.max(0, Math.min(100, pacing.expectedPct));
     const expectedCount = Math.max(0, Math.min(width, Math.round((clampedExpected / 100) * width)));
     const overColor = pacing.overColor || fillColor;
-    const elapsedColor = pacing.elapsedColor || trackColor;
+    const elapsedColor = pacing.elapsedColor || fillColor;
 
-    let out = "";
+    let body = "";
     if (filledCount <= expectedCount) {
       const elapsedUnused = expectedCount - filledCount;
       const futureEmpty = width - expectedCount;
       if (filledCount > 0) {
-        out += style(glyphs.filled.repeat(filledCount), { color: fillColor, colorLevel });
+        body += style(glyphs.filled.repeat(filledCount), { color: fillColor, colorLevel });
       }
       if (elapsedUnused > 0) {
-        out += style(elapsedGlyph.repeat(elapsedUnused), {
+        body += style(elapsedGlyph.repeat(elapsedUnused), {
           color: elapsedColor,
           colorLevel,
         });
       }
       if (futureEmpty > 0) {
-        out += style(glyphs.empty.repeat(futureEmpty), { color: trackColor, colorLevel });
+        body += style(glyphs.empty.repeat(futureEmpty), { color: trackColor, colorLevel });
       }
     } else {
       const aheadCount = filledCount - expectedCount;
       if (expectedCount > 0) {
-        out += style(glyphs.filled.repeat(expectedCount), { color: fillColor, colorLevel });
+        body += style(glyphs.filled.repeat(expectedCount), { color: fillColor, colorLevel });
       }
       if (aheadCount > 0) {
-        out += style(glyphs.filled.repeat(aheadCount), { color: overColor, colorLevel });
+        body += style(glyphs.filled.repeat(aheadCount), { color: overColor, colorLevel });
       }
       if (emptyCount > 0) {
-        out += style(glyphs.empty.repeat(emptyCount), { color: trackColor, colorLevel });
+        body += style(glyphs.empty.repeat(emptyCount), { color: trackColor, colorLevel });
       }
     }
-    return out;
+    return `${leftBracket}${body}${rightBracket}`;
   }
 
   const filledStr = glyphs.filled.repeat(filledCount);
   const emptyStr = glyphs.empty.repeat(emptyCount);
   return (
+    leftBracket +
     style(filledStr, { color: fillColor, colorLevel }) +
-    style(emptyStr, { color: trackColor, colorLevel })
+    style(emptyStr, { color: trackColor, colorLevel }) +
+    rightBracket
   );
 }
 
 function resolveVisualSymbols(config) {
   const ascii = Boolean(config.ascii);
-  const stylePreset = BAR_STYLES[config.barStyle] || BAR_STYLES.parallelogram;
+  const stylePreset = BAR_STYLES[config.barStyle] || BAR_STYLES.shade;
   const hasCustomFilled = config.barFilled !== DEFAULT_CONFIG.barFilled;
   const hasCustomEmpty = config.barEmpty !== DEFAULT_CONFIG.barEmpty;
 
@@ -283,17 +298,22 @@ function resolveVisualSymbols(config) {
     : ascii
       ? "-"
       : stylePreset.empty;
-  const barElapsed = hasCustomEmpty
-    ? config.barEmpty
+  const barElapsed = hasCustomFilled
+    ? config.barFilled
     : ascii
-      ? "-"
+      ? "="
       : stylePreset.elapsed;
+  const barLeft = hasCustomFilled || hasCustomEmpty ? "" : ascii ? "[" : stylePreset.left || "";
+  const barRight = hasCustomFilled || hasCustomEmpty ? "" : ascii ? "]" : stylePreset.right || "";
 
   return {
     ascii,
     barFilled,
     barElapsed,
     barEmpty,
+    barLeft,
+    barRight,
+    barElapsedMatchesFill: Boolean(stylePreset.elapsedMatchesFill),
     separator: ascii && config.separator === DEFAULT_CONFIG.separator ? " | " : config.separator,
     modeForward: ascii ? ">>" : "⏵⏵",
     modePause: ascii ? "||" : "⏸",
@@ -344,6 +364,8 @@ function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compact
     filled: symbols.barFilled,
     elapsed: symbols.barElapsed,
     empty: symbols.barEmpty,
+    left: symbols.barLeft,
+    right: symbols.barRight,
   };
   const paint = (text, opts = {}) => style(text, { ...opts, colorLevel });
   const sep = paint(symbols.separator, { color: theme.sep });
@@ -355,12 +377,13 @@ function renderQuotaBucket(bucket, { theme, config, symbols, colorLevel, compact
 
   const label = paint(bucket.displayLabel, { color: theme.label });
   const overColor = isCrit ? theme.crit : isWarn ? theme.crit : theme.warn;
+  const elapsedColor = symbols.barElapsedMatchesFill ? barColor : theme.paceTrack;
   const pacing =
     config.fields.quotaPacing !== false &&
-    theme.paceTrack &&
+    (elapsedColor || symbols.barElapsed !== symbols.barEmpty) &&
     typeof bucket.expectedPct === "number" &&
     Number.isFinite(bucket.expectedPct)
-      ? { expectedPct: bucket.expectedPct, elapsedColor: theme.paceTrack, overColor }
+      ? { expectedPct: bucket.expectedPct, elapsedColor, overColor }
       : null;
   const bar = renderBar(
     bucket.usedPct,
@@ -606,7 +629,12 @@ function renderModelSegment(vm, theme, config, { symbols, colorLevel }) {
 function renderRow1(vm, theme, config, { symbols, colorLevel }) {
   const isEn = config.lang === "en";
   const f = config.fields;
-  const glyphs = { filled: symbols.barFilled, empty: symbols.barEmpty };
+  const glyphs = {
+    filled: symbols.barFilled,
+    empty: symbols.barEmpty,
+    left: symbols.barLeft,
+    right: symbols.barRight,
+  };
   const paint = (text, opts = {}) => style(text, { ...opts, colorLevel });
   const sep = paint(symbols.separator, { color: theme.sep });
   const parts = [];

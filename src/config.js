@@ -40,10 +40,10 @@ export const DEFAULT_CONFIG = {
   lang: "zh",
   ascii: false,
   colorLevel: "auto", // "auto" | "truecolor" | "256" | "none"
-  barStyle: "parallelogram", // "parallelogram" | "line" | "block" | "shade" | "dot"
-  barWidth: 5,
-  barFilled: "▰",
-  barEmpty: "▱",
+  barStyle: "shade", // "shade" | "square" | "parallelogram" | "line" | "capsule" | "block" | "dot"
+  barWidth: 8,
+  barFilled: "█",
+  barEmpty: "░",
   separator: " · ",
   quotaGap: "   ",
   quotaMode: "dynamic", // "dynamic" | "active" | "all"
@@ -184,7 +184,9 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
     if (fileColorLevel) cfg.colorLevel = fileColorLevel;
     if (
       typeof fileCfg.barStyle === "string" &&
-      ["parallelogram", "line", "block", "shade", "dot"].includes(fileCfg.barStyle.trim().toLowerCase())
+      ["square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
+        fileCfg.barStyle.trim().toLowerCase()
+      )
     ) {
       cfg.barStyle = fileCfg.barStyle.trim().toLowerCase();
     }
@@ -248,7 +250,9 @@ export function loadConfig({ env = process.env, configPath = null, overrides = n
   if (envColorLevel) cfg.colorLevel = envColorLevel;
   if (
     typeof env.AGY_SOLBAR_BAR_STYLE === "string" &&
-    ["parallelogram", "line", "block", "shade", "dot"].includes(env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase())
+    ["square", "parallelogram", "line", "capsule", "block", "shade", "dot"].includes(
+      env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase()
+    )
   ) {
     cfg.barStyle = env.AGY_SOLBAR_BAR_STYLE.trim().toLowerCase();
   }
