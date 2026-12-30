@@ -2,18 +2,50 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { detectActiveQuotaGroup, resolveQuotas } from "./quota.js";
+import { clampPct, detectActiveQuotaGroup, resolveQuotas } from "./quota.js";
 import {
   getStateFilePath,
   loadState,
   saveState,
   updateConversationTiming,
 } from "./state.js";
-import { analyzeTranscriptFile, resolveTurnMetrics } from "./transcript.js";
+import { analyzeTranscriptFile, peekTurnCursor, resolveTurnMetrics } from "./transcript.js";
 
-function clampPct(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return Math.max(0, Math.min(100, value));
+function quotaBucketsChanged(prevQuota, nextQuota) {
+  const prevObj = prevQuota && typeof prevQuota === "object" ? prevQuota : null;
+  const nextObj = nextQuota && typeof nextQuota === "object" ? nextQuota : null;
+  if (prevObj === nextObj) return false;
+  if (!prevObj || !nextObj) return true;
+  const prevKeys = Object.keys(prevObj);
+  const nextKeys = Object.keys(nextObj);
+  if (prevKeys.length !== nextKeys.length) return true;
+  for (const key of nextKeys) {
+    if (!Object.prototype.hasOwnProperty.call(prevObj, key)) return true;
+    const a = prevObj[key];
+    const b = nextObj[key];
+    if (a?.remaining_fraction !== b?.remaining_fraction) return true;
+    if (a?.remaining_pct !== b?.remaining_pct) return true;
+    if (a?.used_percentage !== b?.used_percentage) return true;
+    if (a?.used_pct !== b?.used_pct) return true;
+    if (a?.reset_time !== b?.reset_time) return true;
+  }
+  return false;
+}
+
+function hasQuotaWithoutResetTime(quota) {
+  if (!quota || typeof quota !== "object") return false;
+  for (const bucket of Object.values(quota)) {
+    if (!bucket || typeof bucket !== "object" || bucket.disabled) continue;
+    if (typeof bucket.reset_time !== "string" || !bucket.reset_time.trim()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function snapshotModelKey(model) {
+  if (typeof model === "string") return model;
+  return model?.id ?? null;
 }
 
 function parseAutoCompactOverride(env, rawLimit) {
@@ -443,13 +475,7 @@ export function parsePayload(raw, options = {}) {
     nextTranscriptCache = res.cache;
   }
 
-  let turnMetrics = resolveTurnMetrics(transcriptParsed, {
-    agentState,
-    nowMs,
-    cacheTtlSeconds: config.cacheTtlSeconds ?? 300,
-    customPricing: config.pricing || null,
-    fallbackModel: modelKey,
-  });
+  const turnCursor = peekTurnCursor(transcriptParsed, agentState);
 
   const cwd = data.workspace?.current_dir || data.cwd || null;
   const dirName = cwd ? path.basename(cwd) : null;
@@ -472,8 +498,8 @@ export function parsePayload(raw, options = {}) {
         conversationId,
         cwd,
         agentState,
-        completedTurnIndex: turnMetrics.completedTurnIndex,
-        currentTurnStartMs: turnMetrics.currentTurnStartMs,
+        completedTurnIndex: turnCursor.completedTurnIndex,
+        currentTurnStartMs: turnCursor.currentTurnStartMs,
         transcriptCache: nextTranscriptCache,
         totalOutputTokens,
       },
@@ -485,16 +511,14 @@ export function parsePayload(raw, options = {}) {
     if (timing.dirty) stateDirty = true;
   }
 
-  if (observedTurnEndMs !== null && transcriptParsed) {
-    turnMetrics = resolveTurnMetrics(transcriptParsed, {
-      agentState,
-      nowMs,
-      cacheTtlSeconds: config.cacheTtlSeconds ?? 300,
-      observedTurnEndMs,
-      customPricing: config.pricing || null,
-      fallbackModel: modelKey,
-    });
-  }
+  const turnMetrics = resolveTurnMetrics(transcriptParsed, {
+    agentState,
+    nowMs,
+    cacheTtlSeconds: config.cacheTtlSeconds ?? 300,
+    observedTurnEndMs,
+    customPricing: config.pricing || null,
+    fallbackModel: modelKey,
+  });
 
   // Allow explicit session stats in payload (for --demo and tests), otherwise use transcript + state
   const rawSession = data.session_stats && typeof data.session_stats === "object" ? data.session_stats : {};
@@ -701,15 +725,18 @@ export function parsePayload(raw, options = {}) {
       tool_confirmation_pending: Boolean(data.tool_confirmation_pending),
     };
     const prevSnap = conv.lastSnapshot;
+    const relativeQuotaRefreshDue =
+      hasQuotaWithoutResetTime(nextSnap.quota) && nowMs - (prevSnap?.savedAtMs || 0) >= 60_000;
     const snapshotChanged =
       !prevSnap ||
-      nowMs - (prevSnap.savedAtMs || 0) >= 15_000 ||
+      relativeQuotaRefreshDue ||
       prevSnap.agent_state !== nextSnap.agent_state ||
       prevSnap.cycle_mode !== nextSnap.cycle_mode ||
       prevSnap.dangerously_skip_permissions !== nextSnap.dangerously_skip_permissions ||
       prevSnap.context_window?.used_percentage !== nextSnap.context_window?.used_percentage ||
       prevSnap.context_window?.total_input_tokens !== nextSnap.context_window?.total_input_tokens ||
-      prevSnap.model?.id !== nextSnap.model?.id;
+      snapshotModelKey(prevSnap.model) !== snapshotModelKey(nextSnap.model) ||
+      quotaBucketsChanged(prevSnap.quota, nextSnap.quota);
     if (snapshotChanged) {
       conv.lastSnapshot = nextSnap;
       conv.updatedAt = nowMs;
@@ -783,204 +810,4 @@ export function parsePayload(raw, options = {}) {
   };
 }
 
-export function samplePayload(variant = "default") {
-  const width = process.stdout.columns || 140;
-
-  if (variant === "fresh") {
-    return {
-      cwd: "/workspace/my-project",
-      model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
-      agent_state: "idle",
-      cycle_mode: "auto",
-      context_window: {
-        context_window_size: 1_048_576,
-        used_percentage: 0,
-        current_usage: null,
-      },
-      vcs: { type: "git", branch: "main", dirty: false },
-      quota: {
-        "gemini-5h": { remaining_fraction: 0.978, reset_in_seconds: 2 * 3600 + 20 * 60 },
-        "gemini-weekly": { remaining_fraction: 0.887, reset_in_seconds: (3 * 24 + 21) * 3600 },
-        "3p-weekly": { remaining_fraction: 1.0 },
-      },
-      terminal_width: width,
-    };
-  }
-
-  if (variant === "chill") {
-    return {
-      cwd: "/workspace/my-project",
-      model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
-      agent_state: "idle",
-      cycle_mode: "auto",
-      context_window: {
-        context_window_size: 512000,
-        used_percentage: 12.4,
-        current_usage: {
-          input_tokens: 4500,
-          cache_read_input_tokens: 59000,
-          cache_creation_input_tokens: 0,
-          output_tokens: 420,
-        },
-      },
-      vcs: { type: "git", branch: "main", dirty: false },
-      quota: {
-        "gemini-5h": { remaining_fraction: 0.986, reset_in_seconds: 2 * 3600 + 56 * 60 },
-        "gemini-weekly": { remaining_fraction: 0.888, reset_in_seconds: (3 * 24 + 21) * 3600 },
-        "3p-weekly": { remaining_fraction: 1.0 },
-      },
-      session_stats: {
-        duration_seconds: 18 * 60,
-        turns: 5,
-        cache_hit_percentage: 93,
-        cache_ttl_remaining_seconds: 240,
-        last_turn_token_delta: 8400,
-        last_turn_duration_seconds: 24,
-        last_turn_tps: 118,
-        session_input_tokens: 186_000,
-        session_output_tokens: 4_200,
-        session_cost_usd: 0.24,
-      },
-      terminal_width: width,
-    };
-  }
-
-  if (variant === "crit") {
-    return {
-      cwd: "/workspace/my-project",
-      model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
-      agent_state: "idle",
-      cycle_mode: "auto",
-      context_window: {
-        context_window_size: 400000,
-        used_percentage: 93,
-        auto_compact_limit: 368000,
-        current_usage: {
-          input_tokens: 18000,
-          cache_read_input_tokens: 342000,
-          cache_creation_input_tokens: 0,
-          output_tokens: 900,
-        },
-      },
-      vcs: { type: "git", branch: "feat/solbar-v2", dirty: true },
-      quota: {
-        "gemini-5h": {
-          remaining_fraction: 0.04,
-          reset_in_seconds: 95 * 60,
-          burn_eta_seconds: 14 * 60,
-        },
-        "gemini-weekly": {
-          remaining_fraction: 0.07,
-          reset_in_seconds: 18 * 3600,
-          burn_eta_seconds: 3 * 3600,
-        },
-      },
-      session_stats: {
-        duration_seconds: 3 * 3600 + 14 * 60,
-        turns: 47,
-        cache_hit_percentage: 98,
-        cache_ttl_remaining_seconds: 42,
-        last_turn_token_delta: 26000,
-        last_turn_duration_seconds: 95,
-        last_turn_tps: 94,
-        session_input_tokens: 4_850_000,
-        session_output_tokens: 92_000,
-        session_cost_usd: 4.82,
-      },
-      terminal_width: width,
-    };
-  }
-
-  if (variant === "claude") {
-    return {
-      cwd: "/workspace/my-project",
-      model: {
-        id: "claude-opus-5-5-high",
-        display_name: "Claude Opus 5.5 (High)",
-        effort: "high",
-        quota_bucket: "3p-weekly",
-      },
-      agent_state: "idle",
-      cycle_mode: "auto",
-      context_window: {
-        context_window_size: 1_000_000,
-        used_percentage: 24,
-        auto_compact_limit: 512_000,
-        current_usage: {
-          input_tokens: 6_200,
-          cache_read_input_tokens: 116_800,
-          cache_creation_input_tokens: 0,
-          output_tokens: 850,
-        },
-      },
-      vcs: { type: "git", branch: "main", dirty: false },
-      quota: {
-        "3p-5h": { remaining_fraction: 0.94, reset_in_seconds: 4 * 3600 + 12 * 60 },
-        "3p-weekly": { remaining_fraction: 0.86, reset_in_seconds: (5 * 24 + 8) * 3600 },
-        "gemini-weekly": { remaining_fraction: 0.88, reset_in_seconds: (3 * 24 + 20) * 3600 },
-      },
-      session_stats: {
-        duration_seconds: 26 * 60,
-        turns: 7,
-        cache_hit_percentage: 95,
-        cache_ttl_remaining_seconds: 210,
-        last_turn_token_delta: 14_000,
-        last_turn_duration_seconds: 18,
-        last_turn_tps: 76,
-        session_input_tokens: 420_000,
-        session_output_tokens: 11_400,
-        session_cost_usd: 0.68,
-      },
-      terminal_width: width,
-    };
-  }
-
-  // Default: mirrors the rich 3-line Solarized Dark reference showcase
-  return {
-    cwd: "/workspace/my-project",
-    model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
-    agent_state: "idle",
-    cycle_mode: "auto",
-    subagents: [{ name: "research", role: "Codebase Researcher", status: "running" }],
-    context_window: {
-      context_window_size: 400000,
-      used_percentage: 58,
-      auto_compact_limit: 367000,
-      current_usage: {
-        input_tokens: 2300,
-        cache_read_input_tokens: 228700,
-        cache_creation_input_tokens: 0,
-        output_tokens: 680,
-      },
-    },
-    vcs: { type: "git", branch: "main", dirty: false },
-    quota: {
-      "gemini-5h": {
-        remaining_fraction: 0.91,
-        reset_in_seconds: 3 * 3600 + 20 * 60,
-      },
-      "gemini-weekly": {
-        remaining_fraction: 0.27,
-        reset_in_seconds: 24 * 3600,
-        burn_eta_seconds: 12 * 3600,
-      },
-      "3p-weekly": {
-        remaining_fraction: 0.105,
-        reset_in_seconds: 24 * 3600,
-        burn_eta_seconds: 17 * 3600,
-      },
-    },
-    session_stats: {
-      duration_seconds: 82 * 60,
-      turns: 22,
-      cache_hit_percentage: 99,
-      last_turn_token_delta: 13000,
-      last_turn_duration_seconds: 80,
-      last_turn_tps: 128,
-      session_input_tokens: 1_240_000,
-      session_output_tokens: 24_500,
-      session_cost_usd: 1.45,
-    },
-    terminal_width: width,
-  };
-}
+export { samplePayload } from "./demo.js";

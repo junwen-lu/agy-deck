@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import { computeUsageCost } from "./pricing.js";
 
-const PARSED_SCHEMA_VERSION = 4;
+export const PARSED_SCHEMA_VERSION = 5;
+const MAX_CACHED_TURNS = 3;
 const CREATED_AT_RE = /"(?:created_at|timestamp)"\s*:\s*"([^"]+)"/;
+const UTF8_FATAL_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 function parseIsoMs(value) {
   if (typeof value !== "number" && typeof value !== "string") return null;
@@ -33,6 +35,48 @@ function emptyUsageTotals() {
   };
 }
 
+function cloneUsageTotals(usage) {
+  if (!usage || typeof usage !== "object") return emptyUsageTotals();
+  const byModel = {};
+  if (usage.byModel && typeof usage.byModel === "object") {
+    for (const [k, v] of Object.entries(usage.byModel)) {
+      if (!v || typeof v !== "object") continue;
+      byModel[k] = {
+        inputTokens: v.inputTokens || 0,
+        cacheReadTokens: v.cacheReadTokens || 0,
+        cacheCreateTokens: v.cacheCreateTokens || 0,
+        outputTokens: v.outputTokens || 0,
+      };
+    }
+  }
+  return {
+    inputTokens: usage.inputTokens || 0,
+    cacheReadTokens: usage.cacheReadTokens || 0,
+    cacheCreateTokens: usage.cacheCreateTokens || 0,
+    outputTokens: usage.outputTokens || 0,
+    byModel,
+  };
+}
+
+function cloneTurn(turn) {
+  return {
+    index: turn.index,
+    startMs: turn.startMs ?? null,
+    endMs: turn.endMs ?? null,
+    firstPromptTokens: turn.firstPromptTokens ?? null,
+    endContextTokens: turn.endContextTokens ?? null,
+    compacted: Boolean(turn.compacted),
+    postCompactStartTokens: turn.postCompactStartTokens ?? null,
+    measuredOutputTokens: turn.measuredOutputTokens || 0,
+    measuredModelMs: turn.measuredModelMs || 0,
+    finalCallStartMs: turn.finalCallStartMs ?? null,
+    finalCallOutputTokens: turn.finalCallOutputTokens || 0,
+    lastPlannerStepIndex: turn.lastPlannerStepIndex ?? null,
+    usage: cloneUsageTotals(turn.usage),
+    isComplete: Boolean(turn.isComplete),
+  };
+}
+
 function addUsage(bucket, modelName, { inputTokens, cacheReadTokens, cacheCreateTokens, outputTokens }) {
   bucket.inputTokens += inputTokens;
   bucket.cacheReadTokens += cacheReadTokens;
@@ -54,31 +98,95 @@ function addUsage(bucket, modelName, { inputTokens, cacheReadTokens, cacheCreate
   bucket.byModel[key].outputTokens += outputTokens;
 }
 
-/**
- * Parse raw JSONL transcript text into turn, cache, usage, and model-call timing statistics.
- * Designed to skip large GENERIC tool-output lines before JSON.parse for speed.
- */
-export function parseTranscriptText(text) {
-  if (!text || typeof text !== "string") return null;
+function findTurnByIndex(turns, turnIndex) {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].index === turnIndex) return turns[i];
+  }
+  return null;
+}
 
-  const lines = text.split("\n");
-  let sessionStartMs = null;
-  let lastCacheActivityMs = null;
-  let totalInput = 0;
-  let totalCacheRead = 0;
-  const sessionUsage = emptyUsageTotals();
-  const turns = [];
-  let currentTurn = null;
-  let pendingToolPlanner = null;
-  let compactedSincePrevTurn = false;
+function applyPendingToolPlanner(acc, nextTs) {
+  const pending = acc.pendingToolPlanner;
+  if (!pending) return;
+  if (nextTs !== null && nextTs > pending.startMs) {
+    const dtMs = nextTs - pending.startMs;
+    if (dtMs <= 600_000 && pending.outputTokens > 0) {
+      const targetTurn = findTurnByIndex(acc.turns, pending.turnIndex);
+      if (targetTurn) {
+        targetTurn.measuredOutputTokens += pending.outputTokens;
+        targetTurn.measuredModelMs += dtMs;
+      }
+    }
+  }
+  acc.pendingToolPlanner = null;
+}
+
+/**
+ * Create a mutable rolling transcript accumulator, optionally seeded from a prior
+ * finalized transcript state (deep-cloned so cached objects are never mutated).
+ */
+export function createTranscriptState(seed = null) {
+  if (seed && typeof seed === "object") {
+    const turns = Array.isArray(seed.turns) ? seed.turns.map(cloneTurn) : [];
+    const turnCount =
+      typeof seed.turnCount === "number" && Number.isFinite(seed.turnCount)
+        ? seed.turnCount
+        : turns.length;
+    const pending =
+      seed.pendingToolPlanner &&
+      typeof seed.pendingToolPlanner.startMs === "number" &&
+      typeof seed.pendingToolPlanner.outputTokens === "number" &&
+      typeof seed.pendingToolPlanner.turnIndex === "number"
+        ? {
+            startMs: seed.pendingToolPlanner.startMs,
+            outputTokens: seed.pendingToolPlanner.outputTokens,
+            turnIndex: seed.pendingToolPlanner.turnIndex,
+          }
+        : null;
+    return {
+      sessionStartMs: seed.sessionStartMs ?? null,
+      lastCacheActivityMs: seed.lastCacheActivityMs ?? null,
+      totalInput: typeof seed.totalInput === "number" ? seed.totalInput : 0,
+      totalCacheRead: typeof seed.totalCacheRead === "number" ? seed.totalCacheRead : 0,
+      turnCount,
+      sessionUsage: cloneUsageTotals(seed.sessionUsage),
+      turns,
+      pendingToolPlanner: pending,
+      compactedSincePrevTurn: Boolean(seed.compactedSincePrevTurn),
+    };
+  }
+
+  return {
+    sessionStartMs: null,
+    lastCacheActivityMs: null,
+    totalInput: 0,
+    totalCacheRead: 0,
+    turnCount: 0,
+    sessionUsage: emptyUsageTotals(),
+    turns: [],
+    pendingToolPlanner: null,
+    compactedSincePrevTurn: false,
+  };
+}
+
+/**
+ * Feed an array of JSONL lines into a rolling transcript accumulator.
+ * Skips large GENERIC tool-output lines before JSON.parse for speed.
+ */
+export function feedTranscriptLines(acc, lines, isFileStart = false) {
+  if (!acc || !Array.isArray(lines) || lines.length === 0) return acc;
+
+  let currentTurn = acc.turns.length > 0 ? acc.turns[acc.turns.length - 1] : null;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+    const rawLine = lines[i];
+    if (typeof rawLine !== "string") continue;
+    const line = rawLine.trim();
     if (!line) continue;
 
-    // Fast pre-filter: only JSON.parse USER_INPUT, PLANNER_RESPONSE, CHECKPOINT, or very first line.
+    // Fast pre-filter: only JSON.parse USER_INPUT, PLANNER_RESPONSE, CHECKPOINT, or very first line of file.
     const maybeRelevant =
-      i === 0 ||
+      (isFileStart && i === 0) ||
       line.includes('"USER_INPUT"') ||
       line.includes('"PLANNER_RESPONSE"') ||
       line.includes('"CHECKPOINT"') ||
@@ -86,16 +194,8 @@ export function parseTranscriptText(text) {
     if (!maybeRelevant) {
       // Capture completion timestamp of a preceding tool-calling PLANNER_RESPONSE from
       // the first subsequent tool step without JSON.parse-ing large tool outputs.
-      if (pendingToolPlanner) {
-        const nextTs = extractLineTimestampMs(line);
-        if (nextTs !== null && nextTs > pendingToolPlanner.startMs) {
-          const dtMs = nextTs - pendingToolPlanner.startMs;
-          if (dtMs <= 600_000 && pendingToolPlanner.outputTokens > 0) {
-            pendingToolPlanner.turn.measuredOutputTokens += pendingToolPlanner.outputTokens;
-            pendingToolPlanner.turn.measuredModelMs += dtMs;
-          }
-        }
-        pendingToolPlanner = null;
+      if (acc.pendingToolPlanner) {
+        applyPendingToolPlanner(acc, extractLineTimestampMs(line));
       }
       continue;
     }
@@ -110,35 +210,36 @@ export function parseTranscriptText(text) {
     if (!entry || typeof entry !== "object") continue;
 
     const ts = parseIsoMs(entry.created_at ?? entry.timestamp);
-    if (ts !== null && (sessionStartMs === null || ts < sessionStartMs)) {
-      sessionStartMs = ts;
+    if (ts !== null && (acc.sessionStartMs === null || ts < acc.sessionStartMs)) {
+      acc.sessionStartMs = ts;
     }
 
     if (entry.type === "CHECKPOINT" || entry.type === "CONTEXT_COMPACTION") {
-      pendingToolPlanner = null;
+      acc.pendingToolPlanner = null;
       if (currentTurn) {
         currentTurn.compacted = true;
         currentTurn.postCompactStartTokens = null;
       } else {
-        compactedSincePrevTurn = true;
+        acc.compactedSincePrevTurn = true;
       }
       continue;
     }
 
     if (entry.type === "USER_INPUT") {
       if (entry.source === "SYSTEM") continue;
-      pendingToolPlanner = null;
+      acc.pendingToolPlanner = null;
       // Previous turn is definitely completed once a new user turn starts.
       if (currentTurn) {
         currentTurn.isComplete = true;
       }
+      acc.turnCount += 1;
       currentTurn = {
-        index: turns.length + 1,
+        index: acc.turnCount,
         startMs: ts,
         endMs: ts,
         firstPromptTokens: null,
         endContextTokens: null,
-        compacted: compactedSincePrevTurn,
+        compacted: acc.compactedSincePrevTurn,
         postCompactStartTokens: null,
         measuredOutputTokens: 0,
         measuredModelMs: 0,
@@ -148,13 +249,13 @@ export function parseTranscriptText(text) {
         usage: emptyUsageTotals(),
         isComplete: false,
       };
-      compactedSincePrevTurn = false;
-      turns.push(currentTurn);
+      acc.compactedSincePrevTurn = false;
+      acc.turns.push(currentTurn);
       continue;
     }
 
     if (entry.type === "PLANNER_RESPONSE") {
-      pendingToolPlanner = null;
+      acc.pendingToolPlanner = null;
       const inputTokens = getNumber(entry, "input_tokens");
       const cacheReadTokens = getNumber(entry, "cache_read_tokens", "cache_read_input_tokens");
       const cacheCreateTokens = getNumber(
@@ -167,7 +268,7 @@ export function parseTranscriptText(text) {
 
       const promptTotal = inputTokens + cacheReadTokens + cacheCreateTokens;
       if (promptTotal > 0 || outputTokens > 0) {
-        addUsage(sessionUsage, modelName, {
+        addUsage(acc.sessionUsage, modelName, {
           inputTokens,
           cacheReadTokens,
           cacheCreateTokens,
@@ -175,10 +276,10 @@ export function parseTranscriptText(text) {
         });
       }
       if (promptTotal > 0) {
-        totalInput += promptTotal;
-        totalCacheRead += cacheReadTokens;
-        if (ts !== null && (lastCacheActivityMs === null || ts >= lastCacheActivityMs)) {
-          lastCacheActivityMs = ts;
+        acc.totalInput += promptTotal;
+        acc.totalCacheRead += cacheReadTokens;
+        if (ts !== null && (acc.lastCacheActivityMs === null || ts >= acc.lastCacheActivityMs)) {
+          acc.lastCacheActivityMs = ts;
         }
       }
 
@@ -208,10 +309,10 @@ export function parseTranscriptText(text) {
         }
         const hasToolCalls = Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0;
         if (hasToolCalls && ts !== null && outputTokens > 0) {
-          pendingToolPlanner = {
+          acc.pendingToolPlanner = {
             startMs: ts,
             outputTokens,
-            turn: currentTurn,
+            turnIndex: currentTurn.index,
           };
         }
         if (!hasToolCalls && entry.status === "DONE") {
@@ -227,30 +328,91 @@ export function parseTranscriptText(text) {
       continue;
     }
 
-    if (pendingToolPlanner && ts !== null) {
-      if (ts > pendingToolPlanner.startMs) {
-        const dtMs = ts - pendingToolPlanner.startMs;
-        if (dtMs <= 600_000 && pendingToolPlanner.outputTokens > 0) {
-          pendingToolPlanner.turn.measuredOutputTokens += pendingToolPlanner.outputTokens;
-          pendingToolPlanner.turn.measuredModelMs += dtMs;
-        }
-      }
-      pendingToolPlanner = null;
+    if (acc.pendingToolPlanner && ts !== null) {
+      applyPendingToolPlanner(acc, ts);
     }
   }
 
+  return acc;
+}
+
+/**
+ * Produce a finalized transcript summary from an accumulator, optionally capping
+ * retained `turns` to the most recent `maxRecentTurns` entries for compact caching.
+ */
+export function finalizeTranscriptState(acc, { maxRecentTurns = null } = {}) {
   const cacheHitPct =
-    totalInput > 0 ? Math.max(0, Math.min(100, (totalCacheRead / totalInput) * 100)) : null;
+    acc.totalInput > 0
+      ? Math.max(0, Math.min(100, (acc.totalCacheRead / acc.totalInput) * 100))
+      : null;
+
+  const turns =
+    typeof maxRecentTurns === "number" && maxRecentTurns > 0 && acc.turns.length > maxRecentTurns
+      ? acc.turns.slice(acc.turns.length - maxRecentTurns)
+      : acc.turns;
+
+  let pendingToolPlanner = null;
+  if (acc.pendingToolPlanner && findTurnByIndex(turns, acc.pendingToolPlanner.turnIndex)) {
+    pendingToolPlanner = {
+      startMs: acc.pendingToolPlanner.startMs,
+      outputTokens: acc.pendingToolPlanner.outputTokens,
+      turnIndex: acc.pendingToolPlanner.turnIndex,
+    };
+  }
 
   return {
     schemaVersion: PARSED_SCHEMA_VERSION,
-    sessionStartMs,
-    lastCacheActivityMs,
-    turnCount: turns.length,
+    sessionStartMs: acc.sessionStartMs,
+    lastCacheActivityMs: acc.lastCacheActivityMs,
+    turnCount: acc.turnCount,
     cacheHitPct,
-    sessionUsage,
+    totalInput: acc.totalInput,
+    totalCacheRead: acc.totalCacheRead,
+    sessionUsage: acc.sessionUsage,
     turns,
+    pendingToolPlanner,
+    compactedSincePrevTurn: acc.compactedSincePrevTurn,
   };
+}
+
+/**
+ * Parse raw JSONL transcript text into turn, cache, usage, and model-call timing statistics.
+ * Returns the full `turns` array for direct callers.
+ */
+export function parseTranscriptText(text) {
+  if (!text || typeof text !== "string") return null;
+  const acc = createTranscriptState();
+  feedTranscriptLines(acc, text.split("\n"), true);
+  return finalizeTranscriptState(acc);
+}
+
+function selectCompletedTurnIndex(turns, agentState) {
+  if (!Array.isArray(turns) || turns.length === 0) return -1;
+  const isActive =
+    agentState === "working" || agentState === "tool_use" || agentState === "reviewing";
+  const lastIdx = turns.length - 1;
+  if (!isActive && turns[lastIdx].isComplete) {
+    return lastIdx;
+  }
+  if (lastIdx > 0) {
+    return lastIdx - 1;
+  }
+  return -1;
+}
+
+/**
+ * Lightweight cursor lookup returning only `{ completedTurnIndex, currentTurnStartMs }`
+ * so callers can update turn timing before computing full turn metrics once.
+ */
+export function peekTurnCursor(parsed, agentState = "idle") {
+  if (!parsed || !Array.isArray(parsed.turns) || parsed.turns.length === 0) {
+    return { completedTurnIndex: 0, currentTurnStartMs: null };
+  }
+  const turns = parsed.turns;
+  const completedIdx = selectCompletedTurnIndex(turns, agentState);
+  const completedTurnIndex = completedIdx >= 0 ? turns[completedIdx].index : 0;
+  const currentTurnStartMs = turns[turns.length - 1]?.startMs ?? null;
+  return { completedTurnIndex, currentTurnStartMs };
 }
 
 /**
@@ -304,19 +466,8 @@ export function resolveTurnMetrics(
     cacheRemainingSec = Math.max(0, Math.round(cacheTtlSeconds - elapsedSec));
   }
 
-  const isActive =
-    agentState === "working" || agentState === "tool_use" || agentState === "reviewing";
   const turns = Array.isArray(parsed.turns) ? parsed.turns : [];
-
-  let completedIdx = -1;
-  if (turns.length > 0) {
-    const lastIdx = turns.length - 1;
-    if (!isActive && turns[lastIdx].isComplete) {
-      completedIdx = lastIdx;
-    } else if (lastIdx > 0) {
-      completedIdx = lastIdx - 1;
-    }
-  }
+  const completedIdx = selectCompletedTurnIndex(turns, agentState);
 
   let lastTurnTokenDelta = null;
   let lastTurnCompacted = false;
@@ -376,7 +527,9 @@ export function resolveTurnMetrics(
           cacheCreateTokens: target.usage.cacheCreateTokens || 0,
           outputTokens,
           cacheHitPct:
-            promptTotal > 0 ? Math.max(0, Math.min(100, ((target.usage.cacheReadTokens || 0) / promptTotal) * 100)) : null,
+            promptTotal > 0
+              ? Math.max(0, Math.min(100, ((target.usage.cacheReadTokens || 0) / promptTotal) * 100))
+              : null,
         };
         lastTurnCostUsd = computeUsageCost(target.usage.byModel, {
           customPricing,
@@ -452,8 +605,76 @@ export function resolveTurnMetrics(
   };
 }
 
+function readFileRangeSync(filePath, startOffset, endOffset) {
+  const length = endOffset - startOffset;
+  if (length <= 0) return Buffer.alloc(0);
+  const buf = Buffer.allocUnsafe(length);
+  const fd = fs.openSync(filePath, "r");
+  try {
+    let totalRead = 0;
+    while (totalRead < length) {
+      const n = fs.readSync(fd, buf, totalRead, length - totalRead, startOffset + totalRead);
+      if (n <= 0) break;
+      totalRead += n;
+    }
+    return totalRead === length ? buf : buf.subarray(0, totalRead);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function parseCompleteTrailingJsonLine(tailBuf) {
+  let start = 0;
+  let end = tailBuf.length;
+  while (start < end && (tailBuf[start] === 0x20 || tailBuf[start] === 0x09 || tailBuf[start] === 0x0d)) {
+    start++;
+  }
+  while (end > start && (tailBuf[end - 1] === 0x20 || tailBuf[end - 1] === 0x09 || tailBuf[end - 1] === 0x0d)) {
+    end--;
+  }
+  if (end - start < 2) return null;
+  if (tailBuf[start] !== 0x7b || tailBuf[end - 1] !== 0x7d) return null;
+  try {
+    const text = UTF8_FATAL_DECODER.decode(tailBuf.subarray(start, end));
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return text;
+    }
+  } catch {
+    // Incomplete trailing JSON or split multi-byte UTF-8 sequence at EOF.
+  }
+  return null;
+}
+
+function extractCompleteLinesFromBuffer(buf) {
+  if (!buf || buf.length === 0) {
+    return { lines: [], consumedBytes: 0 };
+  }
+  // 0x0a ('\n') never appears inside any multi-byte UTF-8 sequence.
+  const lastNl = buf.lastIndexOf(0x0a);
+  let lines = [];
+  let consumedBytes = 0;
+
+  if (lastNl >= 0) {
+    lines = buf.subarray(0, lastNl).toString("utf8").split("\n");
+    consumedBytes = lastNl + 1;
+  }
+
+  const tailStart = lastNl >= 0 ? lastNl + 1 : 0;
+  if (tailStart < buf.length) {
+    const validTailLine = parseCompleteTrailingJsonLine(buf.subarray(tailStart));
+    if (validTailLine !== null) {
+      lines.push(validTailLine);
+      consumedBytes = buf.length;
+    }
+  }
+
+  return { lines, consumedBytes };
+}
+
 /**
- * Analyze a transcript JSONL file with mtime+size cache support.
+ * Analyze a transcript JSONL file with mtime+size unchanged fast path,
+ * true byte-offset incremental append parsing, and 3-turn rolling cache.
  */
 export function analyzeTranscriptFile(transcriptPath, cacheEntry = null) {
   if (!transcriptPath || typeof transcriptPath !== "string") {
@@ -467,24 +688,95 @@ export function analyzeTranscriptFile(transcriptPath, cacheEntry = null) {
     return { parsed: null, cache: cacheEntry, changed: false };
   }
 
-  if (
+  const statIno = typeof stat.ino === "number" && stat.ino > 0 ? stat.ino : null;
+  const cacheIno = typeof cacheEntry?.ino === "number" && cacheEntry.ino > 0 ? cacheEntry.ino : null;
+  const inoMatches =
+    (statIno === null && cacheIno === null) ||
+    (statIno !== null && cacheIno !== null && statIno === cacheIno);
+
+  const hasValidCache = Boolean(
     cacheEntry &&
-    cacheEntry.path === transcriptPath &&
-    cacheEntry.mtimeMs === stat.mtimeMs &&
-    cacheEntry.size === stat.size &&
-    cacheEntry.parsed &&
-    cacheEntry.parsed.schemaVersion === PARSED_SCHEMA_VERSION
-  ) {
+      cacheEntry.path === transcriptPath &&
+      inoMatches &&
+      cacheEntry.parsed &&
+      cacheEntry.parsed.schemaVersion === PARSED_SCHEMA_VERSION
+  );
+
+  // Fast path 1: unchanged file metadata -> return cached immediately.
+  if (hasValidCache && cacheEntry.mtimeMs === stat.mtimeMs && cacheEntry.size === stat.size) {
     return { parsed: cacheEntry.parsed, cache: cacheEntry, changed: false };
   }
 
+  // Fast path 2: append-only growth on the same inode -> read only newly appended bytes.
+  const canIncremental =
+    hasValidCache &&
+    typeof cacheEntry.byteOffset === "number" &&
+    Number.isFinite(cacheEntry.byteOffset) &&
+    cacheEntry.byteOffset >= 0 &&
+    typeof cacheEntry.size === "number" &&
+    stat.size >= cacheEntry.size &&
+    stat.size > cacheEntry.byteOffset;
+
+  if (canIncremental) {
+    try {
+      const expectedLen = stat.size - cacheEntry.byteOffset;
+      const deltaBuf = readFileRangeSync(transcriptPath, cacheEntry.byteOffset, stat.size);
+      // If file shrank concurrently during read, fall through to full re-parse.
+      if (deltaBuf.length === expectedLen) {
+        const { lines, consumedBytes } = extractCompleteLinesFromBuffer(deltaBuf);
+        if (consumedBytes === 0) {
+          const nextCache = {
+            path: transcriptPath,
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            ino: statIno,
+            byteOffset: cacheEntry.byteOffset,
+            parsed: cacheEntry.parsed,
+          };
+          return { parsed: cacheEntry.parsed, cache: nextCache, changed: true };
+        }
+        const acc = createTranscriptState(cacheEntry.parsed);
+        feedTranscriptLines(acc, lines, cacheEntry.byteOffset === 0);
+        const parsed = finalizeTranscriptState(acc, { maxRecentTurns: MAX_CACHED_TURNS });
+        const nextCache = {
+          path: transcriptPath,
+          mtimeMs: stat.mtimeMs,
+          size: stat.size,
+          ino: statIno,
+          byteOffset: cacheEntry.byteOffset + consumedBytes,
+          parsed,
+        };
+        return { parsed, cache: nextCache, changed: true };
+      }
+    } catch {
+      return { parsed: null, cache: cacheEntry, changed: false };
+    }
+  }
+
+  // Fallback: full parse from byte 0 (initial read, truncation, rotation, or schema upgrade).
   try {
-    const text = fs.readFileSync(transcriptPath, "utf8");
-    const parsed = parseTranscriptText(text);
+    if (stat.size === 0) {
+      const nextCache = {
+        path: transcriptPath,
+        mtimeMs: stat.mtimeMs,
+        size: 0,
+        ino: statIno,
+        byteOffset: 0,
+        parsed: null,
+      };
+      return { parsed: null, cache: nextCache, changed: true };
+    }
+    const fullBuf = readFileRangeSync(transcriptPath, 0, stat.size);
+    const { lines, consumedBytes } = extractCompleteLinesFromBuffer(fullBuf);
+    const acc = createTranscriptState();
+    feedTranscriptLines(acc, lines, true);
+    const parsed = finalizeTranscriptState(acc, { maxRecentTurns: MAX_CACHED_TURNS });
     const nextCache = {
       path: transcriptPath,
       mtimeMs: stat.mtimeMs,
-      size: stat.size,
+      size: fullBuf.length,
+      ino: statIno,
+      byteOffset: consumedBytes,
       parsed,
     };
     return { parsed, cache: nextCache, changed: true };

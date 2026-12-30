@@ -4,7 +4,7 @@ const FIVE_HOURS_SEC = 5 * 3600;
 const SEVEN_DAYS_SEC = 7 * 24 * 3600;
 const ONE_DAY_SEC = 24 * 3600;
 
-function clampPct(value) {
+export function clampPct(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   return Math.max(0, Math.min(100, value));
 }
