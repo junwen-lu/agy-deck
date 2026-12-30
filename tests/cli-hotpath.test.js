@@ -1,0 +1,449 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { resolveColorLevel, stripAnsi, style, visibleWidth } from "../src/ansi.js";
+import * as formatMod from "../src/format.js";
+import { renderLiveWatchFrame, resolveCacheTtlStatus } from "../src/live.js";
+import * as renderMod from "../src/render.js";
+import { resolveTheme } from "../src/theme.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const SRC_DIR = path.resolve(__dirname, "../src");
+const CLI_ENTRY = path.join(SRC_DIR, "index.js");
+
+function makeTempDir() {
+  const base = process.env.TMPDIR || os.tmpdir();
+  return fs.mkdtempSync(path.join(base, "agy-solbar-hotpath."));
+}
+
+function makeIsolatedEnv(tmpDir, extra = {}) {
+  const env = { ...process.env };
+  delete env.NO_COLOR;
+  delete env.AGY_SOLBAR_NO_COLOR;
+  delete env.AGY_SOLBAR_COLOR_LEVEL;
+  delete env.AGY_SOLBAR_THEME;
+  delete env.AGY_SOLBAR_LANG;
+  delete env.AGY_SOLBAR_ASCII;
+  delete env.AGY_SOLBAR_COMPACT;
+  delete env.AGY_SOLBAR_HIDE;
+  delete env.AGY_SOLBAR_SHOW;
+  delete env.AGY_SOLBAR_CONFIG;
+  delete env.AGY_SOLBAR_STATE;
+  delete env.AGY_SOLBAR_YOLO;
+  env.XDG_CONFIG_HOME = path.join(tmpDir, "xdg-config");
+  env.XDG_CACHE_HOME = path.join(tmpDir, "xdg-cache");
+  return { ...env, ...extra };
+}
+
+test("visibleWidth zero-alloc CSI skip handles ASCII, CJK, emoji, combining marks, SGR, and malformed ESC", () => {
+  // Plain ASCII & empty
+  assert.equal(visibleWidth(""), 0);
+  assert.equal(visibleWidth("hello world"), 11);
+  assert.equal(visibleWidth("Context 58% | 128 tok/s"), 23);
+
+  // CJK double-width characters & mixed strings
+  assert.equal(visibleWidth("上下文"), 6);
+  assert.equal(visibleWidth("上下文 58%"), 10);
+  assert.equal(visibleWidth("会话 1小时22分"), 14);
+  assert.equal(visibleWidth("中文日本語한국어"), 16);
+
+  // Emoji & variation selectors / ZWJ
+  assert.equal(visibleWidth("🚀"), 2);
+  assert.equal(visibleWidth("🚀🔥"), 4);
+  assert.equal(visibleWidth("🚀a"), 3);
+  assert.equal(visibleWidth("\u26a0\ufe0f"), 1); // ⚠️ (U+26A0 width 1 + U+FE0F zero-width)
+  assert.equal(visibleWidth("\u200d\ufe0f"), 0);
+
+  // Combining marks count as zero width
+  assert.equal(visibleWidth("e\u0301"), 1);
+  assert.equal(visibleWidth("cafe\u0301"), 4);
+  assert.equal(visibleWidth("a\u0300\u0301b"), 2);
+
+  // Multi-code truecolor & 256-color SGR sequences are skipped without altering visible width
+  const truecolorMixed =
+    "\x1b[1;38;2;0;200;83m上下文\x1b[0m \x1b[38;2;205;216;212;48;2;0;43;54m58%\x1b[0m";
+  assert.equal(visibleWidth(truecolorMixed), 10);
+  assert.equal(visibleWidth(style("Gemini Neon", { color: "#4ea8ff", isBold: true, colorLevel: "truecolor" })), 11);
+
+  const ansi256 = "\x1b[1;2;38;5;196;48;5;235m警告!\x1b[0m";
+  assert.equal(visibleWidth(ansi256), 5);
+  assert.equal(visibleWidth(style("🚀 256", { color: "#00c853", colorLevel: "256" })), 6);
+
+  // Empty SGR reset \x1b[m
+  assert.equal(visibleWidth("\x1b[mabc\x1b[0m"), 3);
+
+  // Malformed / unterminated / non-SGR ESC sequences never loop or throw and match stripAnsi width
+  assert.equal(visibleWidth("\x1b"), 1);
+  assert.equal(visibleWidth("a\x1b"), 2);
+  assert.equal(visibleWidth("\x1b["), 2);
+  assert.equal(visibleWidth("\x1b[38;2;0"), 8); // unterminated CSI
+  assert.equal(visibleWidth("\x1b[38;2;0;200;83"), 15);
+  assert.equal(visibleWidth("\x1b[2Jabc"), 7); // non-'m' CSI terminator
+  assert.equal(visibleWidth("\x1b[31xhello"), 10); // unexpected byte mid-CSI
+  assert.equal(visibleWidth("\x1b[38;2;0;200;83m\x1b[38;2;"), 7); // valid SGR followed by truncated CSI
+});
+
+test("resolveColorLevel handles noColor, mono theme, explicit levels, aliases, and auto env detection", () => {
+  const darkTheme = resolveTheme("solarized-dark");
+  const monoTheme = resolveTheme("mono");
+
+  // noColor & mono theme always resolve to "none" regardless of explicit level or env
+  assert.equal(
+    resolveColorLevel({ noColor: true, colorLevel: "truecolor" }, darkTheme, { COLORTERM: "truecolor" }),
+    "none"
+  );
+  assert.equal(
+    resolveColorLevel({ noColor: false, colorLevel: "truecolor" }, monoTheme, { COLORTERM: "truecolor" }),
+    "none"
+  );
+
+  // Explicit levels (including aliases) override env detection
+  assert.equal(
+    resolveColorLevel({ colorLevel: "256" }, darkTheme, { COLORTERM: "truecolor" }),
+    "256"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "ansi256" }, darkTheme, { COLORTERM: "truecolor" }),
+    "256"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "truecolor" }, darkTheme, { TERM: "dumb", NO_COLOR: "1" }),
+    "truecolor"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "24bit" }, darkTheme, { TERM_PROGRAM: "Apple_Terminal" }),
+    "truecolor"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "none" }, darkTheme, { COLORTERM: "truecolor" }),
+    "none"
+  );
+
+  // Auto (or unset) falls back to env detection
+  assert.equal(
+    resolveColorLevel({ colorLevel: "auto" }, darkTheme, { TERM_PROGRAM: "Apple_Terminal", TERM: "xterm-256color" }),
+    "256"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "auto" }, darkTheme, { TERM: "xterm-256color" }),
+    "256"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "auto" }, darkTheme, { TERM: "xterm-256color", COLORTERM: "truecolor" }),
+    "truecolor"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "auto" }, darkTheme, { NO_COLOR: "1", COLORTERM: "truecolor" }),
+    "none"
+  );
+  assert.equal(
+    resolveColorLevel({ colorLevel: "auto" }, darkTheme, { TERM: "dumb" }),
+    "none"
+  );
+  assert.equal(
+    resolveColorLevel({}, darkTheme, { TERM_PROGRAM: "ghostty" }),
+    "truecolor"
+  );
+});
+
+test("src/render.js re-exports every pure formatter identically to src/format.js", () => {
+  const expectedFormatters = [
+    "formatTokens",
+    "formatSignedTokens",
+    "formatQuotaPct",
+    "formatTps",
+    "formatDuration",
+    "formatCountdown",
+    "formatEtaCountdown",
+    "formatSessionDuration",
+    "formatTurnDuration",
+    "formatWallClock",
+    "formatCacheTtl",
+    "formatEffortLabel",
+  ];
+
+  for (const name of expectedFormatters) {
+    assert.equal(typeof formatMod[name], "function", `format.js missing ${name}`);
+    assert.equal(typeof renderMod[name], "function", `render.js missing re-export ${name}`);
+    assert.strictEqual(
+      renderMod[name],
+      formatMod[name],
+      `render.js.${name} must be the exact same function reference as format.js.${name}`
+    );
+  }
+});
+
+test("src/live.js uses resolveColorLevel and keeps live watch state read-only on disk", () => {
+  const tmpDir = makeTempDir();
+  try {
+    const statePath = path.join(tmpDir, "state.json");
+    const repoDir = path.join(tmpDir, "repo");
+    fs.mkdirSync(repoDir, { recursive: true });
+    const savedAtMs = Date.parse("2026-12-30T11:00:00Z");
+    const initialState = {
+      version: 1,
+      quotaHistory: {
+        "gemini-5h": [{ ts: savedAtMs, usedPct: 10 }],
+      },
+      conversations: {
+        "conv-live": {
+          cwd: repoDir,
+          updatedAt: savedAtMs,
+          transcriptCache: {
+            path: path.join(tmpDir, "missing-transcript.jsonl"),
+            parsed: {
+              cacheHitPct: 95,
+              lastCacheActivityMs: savedAtMs,
+            },
+          },
+          lastSnapshot: {
+            savedAtMs,
+            conversation_id: "conv-live",
+            cwd: repoDir,
+            model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
+            agent_state: "idle",
+            cycle_mode: "auto",
+            context_window: {
+              context_window_size: 400_000,
+              used_percentage: 25,
+              current_usage: { input_tokens: 10_000, cache_read_input_tokens: 90_000 },
+            },
+            quota: {
+              "gemini-5h": { remaining_fraction: 0.9, reset_in_seconds: 7200 },
+            },
+          },
+        },
+      },
+      modelCeilings: {},
+      lastContext: null,
+    };
+    const serialized = JSON.stringify(initialState);
+    fs.writeFileSync(statePath, serialized, "utf8");
+
+    // 256-color alias normalization via resolveColorLevel
+    const ttl256 = resolveCacheTtlStatus({
+      statePath,
+      cwd: repoDir,
+      env: { COLORTERM: "truecolor" },
+      config: { lang: "en", theme: "solarized-dark", colorLevel: "ansi256", cacheTtlSeconds: 300 },
+      nowMs: savedAtMs + 60_000,
+    });
+    assert.equal(ttl256.found, true);
+    assert.match(ttl256.formatted, /\x1b\[[0-9;]*38;5;\d+m/);
+    assert.doesNotMatch(ttl256.formatted, /38;2;/);
+
+    // Watch frame renders and never modifies state file on disk
+    const frame = renderLiveWatchFrame({
+      statePath,
+      cwd: repoDir,
+      env: {},
+      nowMs: savedAtMs + 120_000,
+      width: 120,
+    });
+    assert.match(stripAnsi(frame), /Gemini Neon/);
+    assert.equal(fs.readFileSync(statePath, "utf8"), serialized);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("src/index.js static import hygiene keeps non-hot-path modules out of the stdin path", () => {
+  const indexSrc = fs.readFileSync(CLI_ENTRY, "utf8");
+  const staticImports = [...indexSrc.matchAll(/^\s*import\b[^;\n]*?\bfrom\s+["']([^"']+)["']/gm)].map(
+    (m) => m[1]
+  );
+
+  // Must NOT statically import non-hot-path modules or heavy built-ins
+  const forbidden = [
+    "./setup.js",
+    "./live.js",
+    "./demo.js",
+    "./commands.js",
+    "node:readline",
+    "node:readline/promises",
+    "readline",
+    "node:fs",
+    "node:path",
+  ];
+  for (const mod of forbidden) {
+    assert.ok(
+      !staticImports.includes(mod),
+      `src/index.js must not statically import ${mod} (found: ${staticImports.join(", ")})`
+    );
+  }
+
+  // Must ONLY statically import the 5 hot-path modules
+  assert.deepEqual(staticImports.slice().sort(), [
+    "./ansi.js",
+    "./config.js",
+    "./parse.js",
+    "./render.js",
+    "./theme.js",
+  ]);
+
+  // Must dynamically import ./commands.js on demand
+  assert.match(indexSrc, /await\s+import\(\s*["']\.\/commands\.js["']\s*\)/);
+
+  // src/commands.js should also lazy-load ./setup.js only on init/uninstall
+  const commandsSrc = fs.readFileSync(path.join(SRC_DIR, "commands.js"), "utf8");
+  const commandsStaticImports = [
+    ...commandsSrc.matchAll(/^\s*import\b[^;\n]*?\bfrom\s+["']([^"']+)["']/gm),
+  ].map((m) => m[1]);
+  assert.ok(!commandsStaticImports.includes("./setup.js"), "commands.js should lazy-import ./setup.js");
+  assert.ok(
+    !commandsStaticImports.some((m) => m.includes("readline")),
+    "commands.js must not statically import readline"
+  );
+  assert.match(commandsSrc, /await\s+import\(\s*["']\.\/setup\.js["']\s*\)/);
+});
+
+test("end-to-end CLI smoke tests cover stdin hot path and lazy-loaded subcommands", () => {
+  const tmpDir = makeTempDir();
+  try {
+    const env = makeIsolatedEnv(tmpDir);
+
+    // 1. stdin hot path with valid JSON payload (explicit dangerously_skip_permissions: false for determinism)
+    const payload = JSON.stringify({
+      model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
+      cycle_mode: "auto",
+      dangerously_skip_permissions: false,
+      context_window: {
+        context_window_size: 400_000,
+        used_percentage: 58,
+        current_usage: { input_tokens: 2300, cache_read_input_tokens: 228700 },
+      },
+      quota: {
+        "gemini-5h": { remaining_fraction: 0.91, reset_in_seconds: 12_000 },
+      },
+      terminal_width: 120,
+    });
+    const stdinOut = execFileSync(process.execPath, [CLI_ENTRY, "--en"], {
+      input: payload,
+      encoding: "utf8",
+      env,
+    });
+    const stdinPlain = stripAnsi(stdinOut);
+    assert.match(stdinPlain, /auto mode on/);
+    assert.match(stdinPlain, /Context .* 58%/);
+    assert.match(stdinPlain, /Gemini Neon \(XHigh\)/);
+    assert.match(stdinPlain, /Gemini 5h .* 9%/);
+
+    // 1b. stdin hot path with --yolo and --width overrides
+    const yoloStdinOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "--en", "--yolo", "--width=120"], {
+        input: payload,
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(yoloStdinOut, /bypass permissions on/);
+
+    // 2. stdin hot path with --no-color and malformed JSON fails open cleanly
+    const badJsonOut = execFileSync(process.execPath, [CLI_ENTRY, "--no-color"], {
+      input: "{not valid json",
+      encoding: "utf8",
+      env: { ...env, AGY_SOLBAR_YOLO: "0" },
+    });
+    assert.equal(badJsonOut, stripAnsi(badJsonOut));
+    assert.equal(badJsonOut.trim(), "Antigravity");
+
+    // 3. --help & -h
+    const helpOut = execFileSync(process.execPath, [CLI_ENTRY, "--help"], {
+      encoding: "utf8",
+      env,
+    });
+    assert.match(helpOut, /Usage: agy-solbar \[command\] \[flags\]/);
+    assert.match(helpOut, /render --demo/);
+    assert.match(helpOut, /doctor/);
+    const shortHelpOut = execFileSync(process.execPath, [CLI_ENTRY, "-h"], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(shortHelpOut, helpOut);
+
+    // 4. config subcommand outputs valid merged JSON without internal metadata
+    const cfgOut = execFileSync(process.execPath, [CLI_ENTRY, "config", "--theme=nord", "--en"], {
+      encoding: "utf8",
+      env,
+    });
+    const parsedCfg = JSON.parse(cfgOut);
+    assert.equal(parsedCfg.theme, "nord");
+    assert.equal(parsedCfg.lang, "en");
+    assert.equal("configPath" in parsedCfg, false);
+    assert.equal("configLoaded" in parsedCfg, false);
+
+    // 5. styles subcommand
+    const stylesOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "styles", "--en", "--no-color"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(stylesOut, /Pacing States/);
+    assert.match(stylesOut, /Built-in Bar Styles/);
+    assert.match(stylesOut, /gauge/);
+    assert.match(stylesOut, /--ascii/);
+
+    // 6. doctor subcommand
+    const doctorOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "doctor", "--no-color", "--width=120"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(doctorOut, /agy-solbar doctor/);
+    assert.match(doctorOut, /render\s+ok \(\d+\.\dms\)/);
+    assert.match(doctorOut, /color=none/);
+
+    // 7. render --demo and standalone --demo
+    const demoOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "render", "--demo=claude", "--en", "--width=140"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(demoOut, /Claude Opus 5\.5 \(High\)/);
+    const shortDemoOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "--demo=fresh", "--no-color", "--width=140"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(shortDemoOut, /新会话 · 0轮对话/);
+
+    // 8. init --dry-run uses isolated temp settings path (lazy-imports setup.js cleanly)
+    const tmpSettings = path.join(tmpDir, "settings.json");
+    const initDryOut = execFileSync(
+      process.execPath,
+      [CLI_ENTRY, "init", "--dry-run", "--global", "--en", `--settings=${tmpSettings}`],
+      { encoding: "utf8", env }
+    );
+    assert.match(initDryOut, /Proposed statusLine/);
+    assert.match(initDryOut, /"command": "agy-solbar"/);
+    assert.equal(fs.existsSync(tmpSettings), false);
+
+    // 9. cache-ttl --json and watch --once with isolated empty state
+    const ttlOut = execFileSync(process.execPath, [CLI_ENTRY, "cache-ttl", "--json"], {
+      encoding: "utf8",
+      env,
+    });
+    const ttlJson = JSON.parse(ttlOut);
+    assert.equal(ttlJson.found, false);
+    assert.equal(ttlJson.status, "unknown");
+
+    const watchOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "watch", "--once", "--en"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(watchOut, /Waiting for agy session/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

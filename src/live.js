@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { detectColorLevel, style } from "./ansi.js";
+import { resolveColorLevel, style } from "./ansi.js";
 import { DEFAULT_CONFIG } from "./config.js";
+import { formatCacheTtl, formatWallClock } from "./format.js";
 import { parsePayload } from "./parse.js";
-import { formatCacheTtl, formatWallClock, renderStatusline } from "./render.js";
+import { renderStatusline } from "./render.js";
 import { getStateFilePath, loadState } from "./state.js";
 import { resolveTheme } from "./theme.js";
 import { analyzeTranscriptFile } from "./transcript.js";
@@ -139,12 +140,7 @@ export function resolveCacheTtlStatus({
           ? "expiring"
           : "hot";
 
-  const colorLevel =
-    config.noColor || resolvedTheme.name === "mono"
-      ? "none"
-      : config.colorLevel && config.colorLevel !== "auto"
-        ? config.colorLevel
-        : detectColorLevel(env);
+  const colorLevel = resolveColorLevel(config, resolvedTheme, env);
 
   let formatted = "";
   if (cacheHitPct !== null || remainingSeconds !== null) {
@@ -214,6 +210,27 @@ function adjustQuotaForElapsed(rawQuota, elapsedSec) {
   return adjusted;
 }
 
+function cloneState(state) {
+  if (typeof structuredClone === "function") {
+    try {
+      return structuredClone(state);
+    } catch {
+      // Fall back to JSON round-trip below
+    }
+  }
+  try {
+    return JSON.parse(JSON.stringify(state));
+  } catch {
+    return {
+      version: state?.version,
+      quotaHistory: {},
+      conversations: {},
+      modelCeilings: {},
+      lastContext: null,
+    };
+  }
+}
+
 export function renderLiveWatchFrame({
   statePath = null,
   env = process.env,
@@ -228,12 +245,7 @@ export function renderLiveWatchFrame({
   const resolvedTheme = theme || resolveTheme(config.theme, config.colors, config.noColor);
   const isEn = config.lang === "en";
 
-  const watchColorLevel =
-    config.noColor || resolvedTheme.name === "mono"
-      ? "none"
-      : config.colorLevel && config.colorLevel !== "auto"
-        ? config.colorLevel
-        : detectColorLevel(env);
+  const watchColorLevel = resolveColorLevel(config, resolvedTheme, env);
 
   if (cacheOnly) {
     const ttl = resolveCacheTtlStatus({
@@ -279,14 +291,8 @@ export function renderLiveWatchFrame({
     terminal_width: width || process.stdout.columns || 140,
   };
 
-  // Clone state shallowly so parsePayload stays strictly read-only without mutating caller's cache
-  const readOnlyState = {
-    version: state.version,
-    quotaHistory: { ...(state.quotaHistory || {}) },
-    conversations: { ...(state.conversations || {}) },
-    modelCeilings: { ...(state.modelCeilings || {}) },
-    lastContext: state.lastContext || null,
-  };
+  // Deep-clone state so parsePayload never mutates caller's cached conversations or quotaHistory arrays
+  const readOnlyState = cloneState(state);
 
   const vm = parsePayload(livePayload, {
     config,
