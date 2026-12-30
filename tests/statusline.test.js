@@ -942,7 +942,7 @@ test("cache expiry shows static wall-clock expiry in main statusline and live co
     assert.match(hiddenTtlRow, /缓存命中 96%/);
     assert.doesNotMatch(hiddenTtlRow, /过期|约剩/);
 
-    // Symlinked workspace directory resolves cleanly in live cache-ttl
+    // Symlinked workspace directory (including non-existent nested subdirs) resolves cleanly in live cache-ttl
     if (process.platform !== "win32") {
       const linkedRepo = path.join(tmpDir, "repo-a-link");
       fs.symlinkSync(repoDir, linkedRepo);
@@ -953,6 +953,14 @@ test("cache expiry shows static wall-clock expiry in main statusline and live co
       });
       assert.equal(viaLink.found, true);
       assert.equal(viaLink.conversationId, "conv-ttl");
+
+      const viaLinkMissingSub = resolveCacheTtlStatus({
+        statePath,
+        cwd: path.join(linkedRepo, "nonexistent", "nested"),
+        nowMs: Date.parse("2026-12-30T11:03:30Z"),
+      });
+      assert.equal(viaLinkMissingSub.found, true);
+      assert.equal(viaLinkMissingSub.conversationId, "conv-ttl");
     }
 
     // Universal live cache-ttl status ticks forward independently of agy refreshes

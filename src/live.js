@@ -11,11 +11,20 @@ import { analyzeTranscriptFile } from "./transcript.js";
 function normalizeDir(dir) {
   if (!dir || typeof dir !== "string") return null;
   try {
-    const resolved = path.resolve(dir);
-    try {
-      return fs.realpathSync(resolved);
-    } catch {
-      return resolved;
+    let cur = path.resolve(dir);
+    const tail = [];
+    while (true) {
+      try {
+        const real = fs.realpathSync(cur);
+        return tail.length > 0 ? path.join(real, ...tail.reverse()) : real;
+      } catch {
+        const parent = path.dirname(cur);
+        if (parent === cur) {
+          return path.resolve(dir);
+        }
+        tail.push(path.basename(cur));
+        cur = parent;
+      }
     }
   } catch {
     return null;
