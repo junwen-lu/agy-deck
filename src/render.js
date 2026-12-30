@@ -198,9 +198,9 @@ export function formatCacheTtl(
 export const BAR_STYLES = {
   gauge: {
     mode: "gauge",
-    filled: "█",
-    elapsed: "░",
-    empty: "░",
+    filled: "■",
+    elapsed: "■",
+    empty: "□",
     left: "[",
     right: "]",
     elapsedMatchesFill: false,
@@ -222,11 +222,9 @@ export const BAR_STYLES = {
   dot: { mode: "glyph", filled: "●", elapsed: "●", empty: "·", left: "", right: "", elapsedMatchesFill: false },
 };
 
-const PARTIAL_BLOCKS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
-
 function renderGaugeBar(pct, width, fillColor, trackColor, glyphs, colorLevel, pacing) {
   const clamped = Math.max(0, Math.min(100, pct));
-  const fillPos = (clamped / 100) * width;
+  const filledCount = Math.round((clamped / 100) * width);
   const leftBracket = glyphs.left ? style(glyphs.left, { color: trackColor, colorLevel }) : "";
   const rightBracket = glyphs.right ? style(glyphs.right, { color: trackColor, colorLevel }) : "";
 
@@ -241,72 +239,50 @@ function renderGaugeBar(pct, width, fillColor, trackColor, glyphs, colorLevel, p
   const paceCell = hasPacing ? Math.min(width - 1, Math.max(0, Math.floor(pacePos))) : -1;
   const isOverPace = hasPacing && clamped > pacing.expectedPct + 2;
 
+  const filledGlyph = glyphs.filled || "■";
+  const emptyGlyph = colorLevel === "none" ? glyphs.empty || "□" : filledGlyph;
+  const needleGlyph = "|";
+
   if (colorLevel === "none") {
     let body = "";
     for (let i = 0; i < width; i++) {
-      if (i === paceCell) {
-        body += "│";
-        continue;
-      }
-      const cellFill = Math.max(0, Math.min(1, fillPos - i));
-      const eighths = Math.round(cellFill * 8);
-      if (eighths >= 8) body += "█";
-      else if (eighths <= 0) body += "░";
-      else body += PARTIAL_BLOCKS[eighths];
+      if (i === paceCell) body += needleGlyph;
+      else body += i < filledCount ? filledGlyph : emptyGlyph;
     }
     return `${leftBracket}${body}${rightBracket}`;
   }
 
-  const trackBg = glyphs.trackBg || trackColor;
+  const trackCellColor = glyphs.trackBg || trackColor;
   const overFillColor = pacing?.overFillColor || pacing?.overColor || fillColor;
   const needleColor = isOverPace
     ? pacing?.overNeedleColor || pacing?.overColor || fillColor
     : pacing?.needleColor || fillColor;
-  const needleGlyph = isOverPace ? "┃" : "│";
 
   const runs = [];
-  const pushCell = (text, color, background) => {
+  const pushCell = (text, color, isBold = false) => {
     const prev = runs[runs.length - 1];
-    if (prev && prev.color === color && prev.background === background) {
+    if (prev && prev.color === color && prev.isBold === isBold) {
       prev.text += text;
     } else {
-      runs.push({ text, color, background });
+      runs.push({ text, color, isBold });
     }
   };
 
   for (let i = 0; i < width; i++) {
     if (i === paceCell) {
-      const cellBg = isOverPace
-        ? fillPos >= paceCell + 0.5
-          ? overFillColor
-          : trackBg
-        : fillPos >= paceCell + 0.75
-          ? fillColor
-          : trackBg;
-      pushCell(needleGlyph, needleColor, cellBg);
+      pushCell(needleGlyph, needleColor, true);
       continue;
     }
-
-    const cellColor = isOverPace && i > paceCell ? overFillColor : fillColor;
-    const cellFill = Math.max(0, Math.min(1, fillPos - i));
-    const eighths = Math.round(cellFill * 8);
-    if (eighths >= 8) {
-      pushCell(" ", null, cellColor);
-    } else if (eighths <= 0) {
-      pushCell(" ", null, trackBg);
+    if (i < filledCount) {
+      const cellColor = isOverPace && i > paceCell ? overFillColor : fillColor;
+      pushCell(filledGlyph, cellColor, false);
     } else {
-      pushCell(PARTIAL_BLOCKS[eighths], cellColor, trackBg);
+      pushCell(emptyGlyph, trackCellColor, false);
     }
   }
 
   const body = runs
-    .map((run) =>
-      style(run.text, {
-        color: run.color,
-        background: run.background,
-        colorLevel,
-      })
-    )
+    .map((run) => style(run.text, { color: run.color, isBold: run.isBold, colorLevel }))
     .join("");
 
   return `${leftBracket}${body}${rightBracket}`;
@@ -317,7 +293,7 @@ export function renderBar(
   width,
   fillColor,
   trackColor,
-  glyphs = { mode: "gauge", filled: "█", elapsed: "▒", empty: "░", left: "[", right: "]" },
+  glyphs = { mode: "gauge", filled: "■", elapsed: "■", empty: "□", left: "[", right: "]" },
   colorLevel = "truecolor",
   pacing = null
 ) {

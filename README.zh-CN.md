@@ -6,7 +6,7 @@
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-自研 Google Antigravity CLI (`agy`) 状态栏插件，纯 Node.js ESM 零运行时依赖，跨平台支持 macOS / Linux / Windows，默认采用 Solarized Dark 配色、10 格背景填充亚格刻度进度条与高密度 4 行中文排版（支持英文、8 套进度条风格、256 色自动降级与纯 ASCII 符号模式）。
+自研 Google Antigravity CLI (`agy`) 状态栏插件，纯 Node.js ESM 零运行时依赖，跨平台支持 macOS / Linux / Windows，默认采用 Solarized Dark 配色、10 格等高实心标尺进度条与高密度 4 行中文排版（支持英文、8 套进度条风格、256 色自动降级与纯 ASCII 符号模式）。
 
 ## 效果预览
 
@@ -17,8 +17,8 @@
 
 ```text
 ⏵⏵ bypass permissions on (shift+tab to cycle) · ↑1.2M ↓25k · 128 tok/s
-上下文 [█████▊░░░░] 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (极高)
-Gemini 5小时 [▉░░│░░░░░░] 9%   Gemini 本周 [███████▎│░] 73% 约12小时后用完 · 24小时后重置   Claude 本周 [████████┃░] 89.5% 约17小时后用完 · 24小时后重置
+上下文 [■■■■■■□□□□] 58% · 已用 231k / 400k · 距自动压缩 136k · 上一轮 +13k · ✦ Gemini Neon (极高)
+Gemini 5小时 [■□□|□□□□□□] 9%   Gemini 本周 [■■■■■■■□|□] 73% 约12小时后用完 · 24小时后重置   Claude 本周 [■■■■■■■■|□] 89.5% 约17小时后用完 · 24小时后重置
 会话 1小时22分 · 22轮对话 · 缓存命中 99% (15:05过期) · 上一轮 1分20秒 · ~$1.45
 ```
 
@@ -33,8 +33,8 @@ Gemini 5小时 [▉░░│░░░░░░] 9%   Gemini 本周 [████
 ### 核心能力
 
 - **顶部模式行（联动 Shift + Tab、YOLO、累计 Token 与实时 TPS）**：实时响应 `agy` 的 `cycle_mode`（`auto` / `plan` / `accept-edits` / `default`）与 `--dangerously-skip-permissions` / `always-proceed` 状态，切换显示 `⏵⏵ bypass permissions on`、`⏸ plan mode on`、`⏵⏵ accept edits on`、`⏵⏵ auto mode on`、`▸ default mode`，并在右侧紧跟会话累计输入/输出 Token（`↑入 ↓出`）与上一轮生成速度（`tok/s`，自动剔除工具执行和人工等待耗时；窄屏优先精简提示语，若隐藏模式行则自动回退到第 3 行）。
-- **上下文与模型行**：10 格背景填充亚格进度条（1/8 格精度 `▏▎▍▌▋▊▉`，全格等高无错位，支持自定义格数与 8 套风格）、已用/上限 token、智能距自动压缩提醒（当 `agy` v1.5.30+ 已将分母对齐到自动压缩阈值时，安全水位自动隐藏冗余算式，达到 `>= 75%` 时自动亮起余量告警）、支持识别 `CHECKPOINT` 自动压缩的上一轮增量（压缩轮显示 `压缩后 +xxk`，不再出现跨压缩负数跳变），以及带厂商图标/品牌色与独立高亮推理档位的模型显示（Gemini `✦` 蓝 / Claude `✻` 暖橙 / GPT `◎` 青绿 + `(极高)`/`(高)`/`(中)`/`(低)` 分级着色，英文模式自动显示 `(XHigh)`/`(High)`/`(Medium)`/`(Low)`）。
-- **多桶额度与耗尽预测行**：统一按「已用百分比」展示，默认采用 **10 格背景填充 + 匀速竖线标尺**（未超速时以亮白竖线 `│` 标出周期匀速进度，超前消耗过线时切换为醒目红线 `┃` + 超出段标黄警示；无色模式自动降级为可见块字符，另内置 `gauge`/`shade`/`square`/`parallelogram`/`line`/`capsule`/`block`/`dot` 8 套风格预设）；主额度自带当前模型组前缀（如 `Gemini 5小时`/`Gemini 本周`、`Claude 5小时`/`Claude 本周`），另一组有消耗时动态追加第 3 段；通过本地采样斜率 + 窗口均速兜底预测「约 X 后用完」，仅在预计早于重置耗尽时高亮提示。
+- **上下文与模型行**：10 格等高实心进度条（采用字体级几何实心块 `■`，严格居中在 `[` `]` 内，在任意行距终端都不顶出边框，支持自定义格数与 8 套风格）、已用/上限 token、智能距自动压缩提醒（当 `agy` v1.5.30+ 已将分母对齐到自动压缩阈值时，安全水位自动隐藏冗余算式，达到 `>= 75%` 时自动亮起余量告警）、支持识别 `CHECKPOINT` 自动压缩的上一轮增量（压缩轮显示 `压缩后 +xxk`，不再出现跨压缩负数跳变），以及带厂商图标/品牌色与独立高亮推理档位的模型显示（Gemini `✦` 蓝 / Claude `✻` 暖橙 / GPT `◎` 青绿 + `(极高)`/`(高)`/`(中)`/`(低)` 分级着色，英文模式自动显示 `(XHigh)`/`(High)`/`(Medium)`/`(Low)`）。
+- **多桶额度与耗尽预测行**：统一按「已用百分比」展示，默认采用 **10 格实心条 + 匀速竖线标尺**（未超速时以亮白竖线 `|` 标出周期匀速进度，超前消耗过线时切换为醒目红线 `|` + 超出段标黄警示；无色模式自动降级为 `■`/`□`/`|`，另内置 `gauge`/`shade`/`square`/`parallelogram`/`line`/`capsule`/`block`/`dot` 8 套风格预设）；主额度自带当前模型组前缀（如 `Gemini 5小时`/`Gemini 本周`、`Claude 5小时`/`Claude 本周`），另一组有消耗时动态追加第 3 段；通过本地采样斜率 + 窗口均速兜底预测「约 X 后用完」，仅在预计早于重置耗尽时高亮提示。
 - **会话统计行**：基于 `transcript.jsonl`（带 `mtime + size` 缓存）和 `agent_state` 转换，实时统计会话时长、对话轮次、缓存命中率与**绝对过期时刻**（如 `(15:05过期)`，静置多久都不会出现倒计时卡死假信息；事件刷新时若已过期自动标黄提示 `(已过期)`）、上一轮耗时与会话累计等值费用（`~$x.xx`，优先兼容 `agy` 上报的 `cost.total_usd`）。
 - **一键安装与卸载向导**：内置 `init` / `uninstall` 子命令，支持 `--dry-run` 预览、写入前自动备份原 `settings.json` 并经确认后更新。
 - **跨终端实时观察（零终端绑定）**：内置 `watch`（默认每 30 秒自动刷新并展示动态倒计时）与 `cache-ttl`（支持 `--cwd`、`--json`），可在任意终端分屏或外层状态栏独立定时更新。
@@ -155,7 +155,7 @@ node src/index.js config                       # 导出当前生效的完整 JSO
 ### 2. 环境变量
 
 - `AGY_SOLBAR_THEME`：切换主题（`solarized-dark` / `solarized-light` / `nord` / `catppuccin` / `tokyo-night` / `mono`）
-- `AGY_SOLBAR_BAR_STYLE`：切换内置进度条风格（`gauge` 默认背景填充+竖线标尺 / `shade` 方括号网点 / `square` 小方块 / `parallelogram` 斜块 / `line` 现代细条 / `capsule` 胶囊半块 / `block` 方块 / `dot` 圆点）
+- `AGY_SOLBAR_BAR_STYLE`：切换内置进度条风格（`gauge` 默认等高实心条+竖线标尺 / `shade` 方括号网点 / `square` 小方块 / `parallelogram` 斜块 / `line` 现代细条 / `capsule` 胶囊半块 / `block` 方块 / `dot` 圆点）
 - `AGY_SOLBAR_BAR_WIDTH`：进度条格数（`3`–`20`，默认 `10`）
 - `AGY_SOLBAR_COLOR_LEVEL`：色彩输出级别（`auto` 自动检测，默认 / `truecolor` / `256` / `none`）
 - `AGY_SOLBAR_ASCII=1`：启用纯 ASCII 符号模式（兼容不支持特殊 Unicode 的终端字体）
@@ -191,7 +191,7 @@ agy-solbar/
 │   ├── state.js               # 本地状态缓存（额度消耗斜率采样 & 轮次计时）
 │   ├── quota.js               # 多桶识别、动态三段筛选与耗尽预测
 │   ├── parse.js               # agy stdin JSON 标准化与示例数据
-│   ├── render.js              # 动态模式行 + 3 行指标排版、10 格亚格标尺/多风格/ASCII 进度条与窄屏降级
+│   ├── render.js              # 动态模式行 + 3 行指标排版、10 格等高实心标尺/多风格/ASCII 进度条与窄屏降级
 │   ├── live.js                # 跨终端实时会话查询与定时刷新（cache-ttl / watch）
 │   └── ansi.js                # Truecolor / 256 色自动降级与 CJK 显示宽度计算
 └── tests/
