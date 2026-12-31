@@ -2,6 +2,21 @@
 
 All notable changes to `agy-deck` (formerly `agy-solbar`) are documented in this file.
 
+## [v0.4.1] - 2026-12-31
+
+### Fixed
+- **App SQLite project attribution (`src/stats-core.js`)**: Replaced hardcoded `SELECT` columns with `PRAGMA table_info(conversation_summaries)` dynamic column probing plus `conversation_parents` lookup and `nesting_depth` support, recovering project attribution and titles on Antigravity Desktop App databases that omit `spawner_conversation_id` / `non_top_level`.
+- **CLI hook context-budget protection & `projects` overflow (`src/hook.js`, `src/stats-render.js`)**: Applied `--limit` with an aggregated `… N more projects` overflow row in `projects` tables/Markdown, trimmed `/stats --json` to the active view in CLI `inject` mode, and enforced a 12 KB character ceiling (`MAX_INJECT_CHARS`) with clean fenced-block closure to prevent massive context injections.
+- **Stats terminal colors & narrow-width layout (`src/stats-render.js`, `src/stats-tui.js`)**: Fixed 10 references to nonexistent `resolvedTheme.value` (now `resolvedTheme.text`), added dynamic column widths and terminal-width-aware degradation for 80-column terminals, widened `sessions` labels, stripped trailing zeros like `1.40B` → `1.4B`, wrapped TUI rendering/input loops in crash-safe `try/catch` terminal cleanup, and cleared initial `--since`/`--until` bounds when cycling TUI ranges.
+- **Strict plugin validation (`agy plugin validate . --strict`)**: Moved repository-only developer rules from root `AGENTS.md` to `.agents/rules/dev-guidelines.md` (keeping user-facing plugin rules exclusively in `rules/AGENTS.md`) and enforced this plus `plugin.json` logo & `hooks.json` script validation in `scripts/check.js`.
+- **Pricing, net cache savings & exact official cost (`src/pricing.js`, `src/parse-core.js`, `src/render.js`)**: Fixed `customPricing.default` overriding built-in models, guarded dynamic pricing lookups with `Object.hasOwn()`, added `gemini-flash` / `gemini-pro` tiers (preventing 6–10x overestimation on Flash models), refreshed Hydrogen/Argon/Haiku/GPT-5 list rates, corrected `cacheSavedUsd` to deduct `cacheWrite` premiums, and honored exact `data.cost.total_usd` (`estimated: false`) without a `~` prefix.
+- **Totals consistency, `CHECKPOINT` usage & path deduplication (`src/stats-core.js`, `src/transcript.js`)**: Excluded 0-call abandoned sessions from `totals` so `monthly`/`daily` row sums match totals, counted token-bearing `CHECKPOINT`/`CONTEXT_COMPACTION` calls, walked up existing ancestors for symlink-safe deleted workspace normalization, disambiguated colliding project basenames, and formatted `gemini-4-hydrogen-tiered-*` / `gemini-3.8-flash-*` / `claude-*` / `MODEL_PLACEHOLDER_*` names cleanly.
+- **CLI/Hook argument parsing, cache pruning, Windows entry & quotas (`src/stats-args.js`, `src/commands.js`, `src/hook.js`, `src/quota.js`)**: Unified `stats` option parsing & strict `--source`/`--since`/`--until` validation across CLI and hook (fixing `stats --model <val>` collision and value-flag swallowing), anchored surface detection on `.gemini/`, fixed `isMainEntry` case sensitivity on Windows, fixed `--source=all` cache pruning and isolated `--brain-dir` from global `stats-cache.json`, fixed `quotaMode: "all"` dropping secondary 5h buckets, and short-circuited runtime `ps` probing when `yoloBadge` is disabled.
+
+### Refactored & Packaging
+- **Modularized `src/stats.js` & lazy CLI routing**: Split the 1,726-line `src/stats.js` monolith into `src/stats-args.js` (L0), `src/stats-core.js` (L2), `src/stats-render.js` (L2), and `src/stats-tui.js` (L3) while keeping `src/stats.js` (L4) as a 100% backward-compatible barrel; converted `src/commands.js` to lazy per-subcommand imports and guarded `src/hook.js` static imports in `scripts/check.js`.
+- **npm release readiness**: Added `publishConfig.access`, `prepublishOnly`, and `.github/workflows/release.yml` for tag-driven verification, GitHub Releases, and optional npm provenance publishing.
+
 ## [v0.4.0] - 2026-12-30
 
 ### Changed
