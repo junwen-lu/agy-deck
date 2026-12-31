@@ -10,10 +10,10 @@ import { fileURLToPath } from "node:url";
  *
  *   L0  Pure primitives & static fixtures (zero local src/ deps)
  *   L1  Core services (config, state, transcript, setup)
- *   L2  Domain engines & renderer (quota, render)
- *   L3  Hot-path payload pipeline (parse-core)
- *   L4  Adapters & compatibility barrel (live, parse)
- *   L5  CLI entrypoints (commands, index)
+ *   L2  Domain engines & renderers (quota, render, stats-core, stats-render)
+ *   L3  Pipelines & TUI (parse-core, stats-tui)
+ *   L4  Adapters & compatibility barrels (live, parse, stats)
+ *   L5  CLI & hook entrypoints (commands, hook, index)
  */
 export const MODULE_LAYERS = Object.freeze({
   "ansi.js": 0,
@@ -22,13 +22,17 @@ export const MODULE_LAYERS = Object.freeze({
   "pricing.js": 0,
   "theme.js": 0,
   "demo.js": 0,
+  "stats-args.js": 0,
   "config.js": 1,
   "state.js": 1,
   "transcript.js": 1,
   "setup.js": 1,
   "quota.js": 2,
   "render.js": 2,
+  "stats-core.js": 2,
+  "stats-render.js": 2,
   "parse-core.js": 3,
+  "stats-tui.js": 3,
   "live.js": 4,
   "parse.js": 4,
   "stats.js": 4,
@@ -45,6 +49,21 @@ const COLD_HOTPATH_MODULES = new Set([
   "demo.js",
   "parse.js",
   "stats.js",
+  "stats-args.js",
+  "stats-core.js",
+  "stats-render.js",
+  "stats-tui.js",
+]);
+
+const HOOK_ALLOWED_STATIC_LOCAL = new Set(["stats-args.js"]);
+
+const VALID_HOOK_EVENTS = new Set([
+  "PreInvocation",
+  "PostInvocation",
+  "PreToolUse",
+  "PostToolUse",
+  "SessionStart",
+  "Stop",
 ]);
 
 const REQUIRED_PACK_FILES = [
@@ -52,6 +71,7 @@ const REQUIRED_PACK_FILES = [
   "src/",
   "rules/",
   "skills/",
+  "assets/logo.svg",
   "hooks.json",
   "plugin.json",
   "README.md",
@@ -214,15 +234,60 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
         errors.push(`[manifest] package.json "files" missing required entry "${req}"`);
       }
     }
+    if (typeof plugin.logo === "string" && plugin.logo.trim()) {
+      const logoFull = path.resolve(rootDir, plugin.logo);
+      if (!fs.existsSync(logoFull)) {
+        errors.push(`[manifest] plugin.json logo file does not exist: "${plugin.logo}"`);
+      }
+    }
   }
 
-  // Validate hooks.json if present
+  // Strict Antigravity plugin hygiene: root AGENTS.md / GEMINI.md trigger strict validation warnings
+  for (const forbiddenRootRule of ["AGENTS.md", "GEMINI.md"]) {
+    if (fs.existsSync(path.join(rootDir, forbiddenRootRule))) {
+      errors.push(
+        `[plugin] root ${forbiddenRootRule} triggers "agy plugin validate --strict" warning (keep repo guidelines in .agents/rules/ and plugin rules in rules/AGENTS.md)`
+      );
+    }
+  }
+
+  // Validate hooks.json structure, event names, and local script targets if present
   const hooksPath = path.join(rootDir, "hooks.json");
   if (fs.existsSync(hooksPath)) {
     try {
       const parsedHooks = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
       if (!parsedHooks || typeof parsedHooks !== "object" || Array.isArray(parsedHooks)) {
         errors.push(`[manifest] hooks.json must be a JSON object`);
+      } else {
+        for (const [groupName, events] of Object.entries(parsedHooks)) {
+          if (!events || typeof events !== "object" || Array.isArray(events)) {
+            errors.push(`[manifest] hooks.json group "${groupName}" must be an object`);
+            continue;
+          }
+          for (const [eventName, handlers] of Object.entries(events)) {
+            if (!VALID_HOOK_EVENTS.has(eventName)) {
+              errors.push(
+                `[manifest] hooks.json unknown event "${eventName}" in "${groupName}"`
+              );
+            }
+            if (!Array.isArray(handlers)) {
+              errors.push(`[manifest] hooks.json "${groupName}.${eventName}" must be an array`);
+              continue;
+            }
+            for (const handler of handlers) {
+              if (typeof handler?.command !== "string") continue;
+              const match = handler.command.match(/(?:^|\s)(\.\/[^\s"']+\.(?:js|mjs|cjs|sh))/);
+              if (match) {
+                const targetScript = path.resolve(rootDir, match[1]);
+                if (!fs.existsSync(targetScript)) {
+                  errors.push(
+                    `[manifest] hooks.json command script missing: "${match[1]}"`
+                  );
+                }
+              }
+            }
+          }
+        }
       }
     } catch (err) {
       errors.push(`[manifest] hooks.json invalid JSON: ${err.message}`);
@@ -237,7 +302,7 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
     ["hooks.json", true],
     [".editorconfig", false],
     [".gitattributes", false],
-    ["AGENTS.md", false],
+    [".agents/rules/dev-guidelines.md", false],
     ["CONTRIBUTING.md", false],
     ["README.md", false],
     ["README.zh-CN.md", false],
@@ -246,6 +311,7 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
     ["skills/agy-deck/SKILL.md", false],
     ["skills/stats/SKILL.md", false],
     [".github/workflows/ci.yml", true],
+    [".github/workflows/release.yml", true],
   ];
 
   for (const filePath of allJsFiles) {
@@ -424,6 +490,17 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
     }
   }
 
+  // src/hook.js runs on every model invocation: keep static local imports strictly limited to pure L0 stats-args.js
+  if (srcStaticGraph.has("hook.js")) {
+    for (const dep of srcStaticGraph.get("hook.js") || []) {
+      if (!HOOK_ALLOWED_STATIC_LOCAL.has(dep)) {
+        errors.push(
+          `[hot-path] src/hook.js must not statically import src/${dep} (use dynamic import so non-slash turns exit fast)`
+        );
+      }
+    }
+  }
+
   // src/commands.js must keep setup.js & readline lazy-loaded
   if (srcStaticGraph.has("commands.js")) {
     if ((srcStaticGraph.get("commands.js") || []).includes("setup.js")) {
@@ -441,11 +518,12 @@ export function runAllChecks({ rootDir = path.resolve(path.dirname(fileURLToPath
 
 function isMainEntry(metaUrl) {
   if (!process.argv[1]) return false;
+  const norm = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
   const selfPath = fileURLToPath(metaUrl);
   const argvPath = path.resolve(process.argv[1]);
-  if (argvPath === selfPath) return true;
+  if (norm(argvPath) === norm(selfPath)) return true;
   try {
-    return fs.realpathSync(argvPath) === fs.realpathSync(selfPath);
+    return norm(fs.realpathSync(argvPath)) === norm(fs.realpathSync(selfPath));
   } catch {
     return false;
   }

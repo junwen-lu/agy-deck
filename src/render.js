@@ -760,7 +760,9 @@ function renderRow3(vm, theme, config, { symbols, colorLevel, includeModeExtras 
     Number.isFinite(vm.session.costUsd) &&
     vm.session.costUsd > 0
   ) {
-    const formatted = formatUsd(vm.session.costUsd);
+    const formatted = formatUsd(vm.session.costUsd, {
+      approx: vm.session.costEstimated !== false,
+    });
     if (formatted) {
       const prefixLen = formatted.startsWith("~$") ? 2 : formatted.startsWith("$") ? 1 : 0;
       const symStyled = prefixLen

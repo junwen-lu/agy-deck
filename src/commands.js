@@ -2,14 +2,27 @@ import fs from "node:fs";
 import path from "node:path";
 import { normalizeColorLevel, resolveColorLevel, style, visibleWidth } from "./ansi.js";
 import { loadConfig, VALID_BAR_STYLES, writeConfigSetting } from "./config.js";
-import { samplePayload } from "./demo.js";
-import { renderLiveWatchFrame, resolveCacheTtlStatus } from "./live.js";
-import { parsePayload } from "./parse-core.js";
-import { BAR_STYLES, renderBar, renderStatusline } from "./render.js";
-import { getStateFilePath, loadState } from "./state.js";
+import { parseStatsArgs } from "./stats-args.js";
 import { listThemeNames, resolveTheme } from "./theme.js";
 
-function parseCommandFlags(args) {
+const GLOBAL_VALUE_FLAGS = new Set([
+  "--config",
+  "--settings",
+  "--theme",
+  "--bar-style",
+  "--color-level",
+  "--width",
+  "--quota-mode",
+]);
+
+function readNextFlagVal(args, index, inlineVal) {
+  if (inlineVal !== null) return { val: inlineVal, nextIndex: index };
+  const next = args[index + 1];
+  if (next && !next.startsWith("-")) return { val: next, nextIndex: index + 1 };
+  return { val: null, nextIndex: index };
+}
+
+function parseCommandFlags(args, cmd) {
   const overrides = {};
   const flags = {
     demoVariant: null,
@@ -30,38 +43,30 @@ function parseCommandFlags(args) {
     padding: null,
     cwd: null,
     intervalSec: 30,
-    csv: false,
-    all: false,
-    today: false,
-    noCache: false,
-    days: null,
-    since: null,
-    until: null,
-    source: "cli",
-    brainDir: null,
-    projectFilter: null,
-    modelFilter: null,
-    limit: 15,
-    interactive: false,
   };
+
+  const isStatsCmd = cmd === "stats";
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    const eq = arg.indexOf("=");
+    const flag = eq > 0 ? arg.slice(0, eq) : arg;
+    const inlineVal = eq > 0 ? arg.slice(eq + 1) : null;
+
     if (arg === "--demo") {
       flags.demoVariant = "default";
-    } else if (arg.startsWith("--demo=")) {
-      flags.demoVariant = arg.slice("--demo=".length) || "default";
+    } else if (flag === "--demo") {
+      flags.demoVariant = inlineVal || "default";
     } else if (arg === "--compact") {
       overrides.compact = true;
     } else if (arg === "--ascii") {
       overrides.ascii = true;
     } else if (arg === "--no-color") {
       overrides.noColor = true;
-    } else if (arg.startsWith("--color-level=")) {
-      const cl = normalizeColorLevel(arg.slice("--color-level=".length));
-      if (cl) overrides.colorLevel = cl;
-    } else if (arg === "--color-level" && args[i + 1]) {
-      const cl = normalizeColorLevel(args[++i]);
+    } else if (flag === "--color-level") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      const cl = normalizeColorLevel(r.val);
       if (cl) overrides.colorLevel = cl;
     } else if (arg === "--en") {
       overrides.lang = "en";
@@ -71,56 +76,9 @@ function parseCommandFlags(args) {
       overrides.fields = { ...(overrides.fields || {}), workspace: true, agentStatus: true };
     } else if (arg === "--no-model") {
       overrides.fields = { ...(overrides.fields || {}), model: false };
-    } else if (arg === "--model") {
+    } else if (!isStatsCmd && arg === "--model") {
+      // Statusline boolean toggle; for `stats`, `--model <query>` is parsed by parseStatsArgs
       overrides.fields = { ...(overrides.fields || {}), model: true };
-    } else if (arg.startsWith("--model=")) {
-      flags.modelFilter = arg.slice("--model=".length);
-    } else if (arg.startsWith("--model-filter=")) {
-      flags.modelFilter = arg.slice("--model-filter=".length);
-    } else if (arg === "--model-filter" && args[i + 1]) {
-      flags.modelFilter = args[++i];
-    } else if (arg === "--csv") {
-      flags.csv = true;
-    } else if (arg === "--all") {
-      flags.all = true;
-    } else if (arg === "--today") {
-      flags.today = true;
-    } else if (arg === "--no-cache") {
-      flags.noCache = true;
-    } else if (arg === "-i" || arg === "--interactive" || arg === "--tui") {
-      flags.interactive = true;
-    } else if (arg.startsWith("--days=")) {
-      const d = Number.parseInt(arg.slice("--days=".length), 10);
-      if (Number.isFinite(d) && d > 0) flags.days = d;
-    } else if (arg === "--days" && args[i + 1]) {
-      const d = Number.parseInt(args[++i], 10);
-      if (Number.isFinite(d) && d > 0) flags.days = d;
-    } else if (arg.startsWith("--since=")) {
-      flags.since = arg.slice("--since=".length);
-    } else if (arg === "--since" && args[i + 1]) {
-      flags.since = args[++i];
-    } else if (arg.startsWith("--until=")) {
-      flags.until = arg.slice("--until=".length);
-    } else if (arg === "--until" && args[i + 1]) {
-      flags.until = args[++i];
-    } else if (arg.startsWith("--source=")) {
-      flags.source = arg.slice("--source=".length);
-    } else if (arg === "--source" && args[i + 1]) {
-      flags.source = args[++i];
-    } else if (arg.startsWith("--brain-dir=")) {
-      flags.brainDir = arg.slice("--brain-dir=".length);
-    } else if (arg === "--brain-dir" && args[i + 1]) {
-      flags.brainDir = args[++i];
-    } else if (arg.startsWith("--project=")) {
-      flags.projectFilter = arg.slice("--project=".length);
-    } else if (arg === "--project" && args[i + 1]) {
-      flags.projectFilter = args[++i];
-    } else if (arg.startsWith("--limit=")) {
-      const lim = Number.parseInt(arg.slice("--limit=".length), 10);
-      if (Number.isFinite(lim) && lim > 0) flags.limit = lim;
-    } else if (arg === "--limit" && args[i + 1]) {
-      const lim = Number.parseInt(args[++i], 10);
-      if (Number.isFinite(lim) && lim > 0) flags.limit = lim;
     } else if (arg === "--yolo") {
       flags.yolo = true;
     } else if (arg === "--json") {
@@ -141,47 +99,66 @@ function parseCommandFlags(args) {
       flags.stack = true;
     } else if (arg === "--global") {
       flags.globalBin = true;
-    } else if (arg.startsWith("--config=")) {
-      flags.configPath = arg.slice("--config=".length);
-    } else if (arg === "--config" && args[i + 1]) {
-      flags.configPath = args[++i];
-    } else if (arg.startsWith("--settings=")) {
-      flags.settingsPath = arg.slice("--settings=".length);
-    } else if (arg === "--settings" && args[i + 1]) {
-      flags.settingsPath = args[++i];
-    } else if (arg.startsWith("--command=")) {
-      flags.customCommand = arg.slice("--command=".length);
-    } else if (arg === "--command" && args[i + 1]) {
-      flags.customCommand = args[++i];
-    } else if (arg.startsWith("--padding=")) {
-      const p = Number.parseInt(arg.slice("--padding=".length), 10);
+    } else if (flag === "--config") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      if (r.val) flags.configPath = r.val;
+    } else if (flag === "--settings") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      if (r.val) flags.settingsPath = r.val;
+    } else if (flag === "--command") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      if (r.val) flags.customCommand = r.val;
+    } else if (flag === "--padding") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      const p = Number.parseInt(r.val || "", 10);
       if (Number.isFinite(p) && p >= 0 && p <= 10) flags.padding = p;
-    } else if (arg.startsWith("--cwd=")) {
-      flags.cwd = arg.slice("--cwd=".length);
-    } else if (arg === "--cwd" && args[i + 1]) {
-      flags.cwd = args[++i];
-    } else if (arg.startsWith("--interval=")) {
-      const iv = Number.parseFloat(arg.slice("--interval=".length));
+    } else if (flag === "--cwd") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      if (r.val) flags.cwd = r.val;
+    } else if (flag === "--interval") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      const iv = Number.parseFloat(r.val || "");
       if (Number.isFinite(iv) && iv >= 1 && iv <= 3600) flags.intervalSec = iv;
-    } else if (arg === "--interval" && args[i + 1]) {
-      const iv = Number.parseFloat(args[++i]);
-      if (Number.isFinite(iv) && iv >= 1 && iv <= 3600) flags.intervalSec = iv;
-    } else if (arg.startsWith("--theme=")) {
-      overrides.theme = arg.slice("--theme=".length);
-    } else if (arg === "--theme" && args[i + 1]) {
-      overrides.theme = args[++i];
-    } else if (arg.startsWith("--bar-style=")) {
-      overrides.barStyle = arg.slice("--bar-style=".length);
-    } else if (arg === "--bar-style" && args[i + 1]) {
-      overrides.barStyle = args[++i];
-    } else if (arg.startsWith("--width=")) {
-      const w = Number.parseInt(arg.slice("--width=".length), 10);
+    } else if (flag === "--theme") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      if (r.val) overrides.theme = r.val;
+    } else if (flag === "--bar-style") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      if (r.val) overrides.barStyle = r.val;
+    } else if (flag === "--width") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      const w = Number.parseInt(r.val || "", 10);
       if (Number.isFinite(w) && w > 20) flags.width = w;
-    } else if (arg.startsWith("--quota-mode=")) {
-      overrides.quotaMode = arg.slice("--quota-mode=".length);
+    } else if (flag === "--quota-mode") {
+      const r = readNextFlagVal(args, i, inlineVal);
+      i = r.nextIndex;
+      if (r.val) overrides.quotaMode = r.val;
     }
   }
   return { flags, overrides };
+}
+
+function extractPositionals(args, extraValueFlags = null) {
+  const positionals = [];
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i];
+    if (GLOBAL_VALUE_FLAGS.has(a) || extraValueFlags?.has(a)) {
+      if (args[i + 1] && !args[i + 1].startsWith("-")) i += 1;
+      continue;
+    }
+    if (a.startsWith("-")) continue;
+    positionals.push(a);
+  }
+  return positionals;
 }
 
 function checkStateWritable(statePath) {
@@ -219,7 +196,7 @@ export function printHelp() {
   console.log("  --bar-style=<name>      gauge | shade | square | parallelogram | line | capsule | block | dot");
   console.log("  --config=<path>         Override config.json path (for render / set / unset / config / doctor)");
   console.log("  --compact               Hide secondary detail fields");
-  console.log("  --model / --no-model    Show or hide model name on row 1");
+  console.log("  --model / --no-model    Show or hide model name on row 1 (or filter model in stats)");
   console.log("  --yolo                  Simulate YOLO (--dangerously-skip-permissions) badge");
   console.log("  --dry-run / --yes       Preview or confirm changes without prompt (init / uninstall)");
   console.log("  --stack / --global      Keep built-in top bar / use global `agy-deck` command (init)");
@@ -242,7 +219,15 @@ export function printHelp() {
   console.log("  --no-color              Disable ANSI escape codes");
 }
 
-export function runDoctor({ config, theme, demoVariant = null, width = null }) {
+export async function runDoctor({ config, theme, demoVariant = null, width = null }) {
+  const [{ samplePayload }, { parsePayload }, { renderStatusline }, { getStateFilePath, loadState }] =
+    await Promise.all([
+      import("./demo.js"),
+      import("./parse-core.js"),
+      import("./render.js"),
+      import("./state.js"),
+    ]);
+
   const statePath = getStateFilePath();
   const stateWritable = checkStateWritable(statePath);
   const savedState = loadState(statePath);
@@ -268,8 +253,12 @@ export function runDoctor({ config, theme, demoVariant = null, width = null }) {
   console.log(`  state    ${statePath} (${stateWritable ? "writable" : "read-only"})`);
   if (savedState.lastContext) {
     const lc = savedState.lastContext;
+    const pctDisplay =
+      typeof lc.used_percentage === "number" && Number.isFinite(lc.used_percentage)
+        ? `${Number(lc.used_percentage.toFixed(1))}%`
+        : "?%";
     console.log(
-      `  context  raw=${lc.context_window_size ?? "?"} used_pct=${lc.used_percentage ?? "?"}% ceiling=${lc.inferred_compact_ceiling ?? "?"}`
+      `  context  raw=${lc.context_window_size ?? "?"} used_pct=${pctDisplay} ceiling=${lc.inferred_compact_ceiling ?? "?"}`
     );
   }
   console.log(`  render   ok (${elapsed}ms)`);
@@ -278,22 +267,7 @@ export function runDoctor({ config, theme, demoVariant = null, width = null }) {
 }
 
 export function runSet({ cmd, args, config, flags }) {
-  const positionals = [];
-  for (let i = 1; i < args.length; i++) {
-    const a = args[i];
-    if (
-      a === "--config" ||
-      a === "--settings" ||
-      a === "--theme" ||
-      a === "--bar-style" ||
-      a === "--color-level"
-    ) {
-      i += 1;
-      continue;
-    }
-    if (a.startsWith("-")) continue;
-    positionals.push(a);
-  }
+  const positionals = extractPositionals(args);
 
   const isUnset = cmd === "unset" || flags.unset;
   if (!flags.reset && positionals.length === 0) {
@@ -366,7 +340,8 @@ export function runSet({ cmd, args, config, flags }) {
   );
 }
 
-export function runStyles({ config, theme }) {
+export async function runStyles({ config, theme }) {
+  const { BAR_STYLES, renderBar } = await import("./render.js");
   const isEn = config.lang === "en";
   const effectiveColor = resolveColorLevel(config, theme, process.env);
   const paint = (text, opts = {}) => style(text, { ...opts, colorLevel: effectiveColor });
@@ -484,7 +459,12 @@ export function runStyles({ config, theme }) {
   );
 }
 
-export function runThemes({ config, demoVariant = null, width = null }) {
+export async function runThemes({ config, demoVariant = null, width = null }) {
+  const [{ samplePayload }, { parsePayload }, { renderStatusline }] = await Promise.all([
+    import("./demo.js"),
+    import("./parse-core.js"),
+    import("./render.js"),
+  ]);
   const sample = samplePayload(demoVariant || "default");
   if (width) sample.terminal_width = width;
   for (const name of listThemeNames()) {
@@ -497,7 +477,8 @@ export function runThemes({ config, demoVariant = null, width = null }) {
   }
 }
 
-export function runCacheTtl({ config, theme, cwd = null, json = false }) {
+export async function runCacheTtl({ config, theme, cwd = null, json = false }) {
+  const { resolveCacheTtlStatus } = await import("./live.js");
   const info = resolveCacheTtlStatus({ cwd, config, theme });
   if (json) {
     const { formatted: _ignored, ...jsonOut } = info;
@@ -507,7 +488,7 @@ export function runCacheTtl({ config, theme, cwd = null, json = false }) {
   }
 }
 
-export function runWatch({
+export async function runWatch({
   config,
   theme,
   cwd = null,
@@ -516,6 +497,7 @@ export function runWatch({
   once = false,
   intervalSec = 30,
 }) {
+  const { renderLiveWatchFrame } = await import("./live.js");
   const draw = () => {
     const frame = renderLiveWatchFrame({ cwd, config, theme, width, cacheOnly });
     if (process.stdout.isTTY && !once) {
@@ -537,7 +519,12 @@ export function runWatch({
   process.on("SIGTERM", cleanup);
 }
 
-export function runDemo({ config, theme, demoVariant = "default", width = null, yolo = false }) {
+export async function runDemo({ config, theme, demoVariant = "default", width = null, yolo = false }) {
+  const [{ samplePayload }, { parsePayload }, { renderStatusline }] = await Promise.all([
+    import("./demo.js"),
+    import("./parse-core.js"),
+    import("./render.js"),
+  ]);
   const sample = samplePayload(demoVariant);
   if (width) sample.terminal_width = width;
   if (yolo) sample.dangerously_skip_permissions = true;
@@ -552,7 +539,7 @@ export async function runCommand(args) {
     return;
   }
 
-  const { flags, overrides } = parseCommandFlags(args);
+  const { flags, overrides } = parseCommandFlags(args, cmd);
   const config = loadConfig({ configPath: flags.configPath, overrides });
   const theme = resolveTheme(config.theme, config.colors, config.noColor);
 
@@ -585,7 +572,7 @@ export async function runCommand(args) {
   }
 
   if (cmd === "doctor") {
-    runDoctor({ config, theme, demoVariant: flags.demoVariant, width: flags.width });
+    await runDoctor({ config, theme, demoVariant: flags.demoVariant, width: flags.width });
     return;
   }
 
@@ -603,22 +590,22 @@ export async function runCommand(args) {
   }
 
   if (cmd === "styles") {
-    runStyles({ config, theme });
+    await runStyles({ config, theme });
     return;
   }
 
   if (cmd === "themes") {
-    runThemes({ config, demoVariant: flags.demoVariant, width: flags.width });
+    await runThemes({ config, demoVariant: flags.demoVariant, width: flags.width });
     return;
   }
 
   if (cmd === "cache-ttl") {
-    runCacheTtl({ config, theme, cwd: flags.cwd, json: flags.json });
+    await runCacheTtl({ config, theme, cwd: flags.cwd, json: flags.json });
     return;
   }
 
   if (cmd === "watch") {
-    runWatch({
+    await runWatch({
       config,
       theme,
       cwd: flags.cwd,
@@ -631,16 +618,7 @@ export async function runCommand(args) {
   }
 
   if (cmd === "hook") {
-    const positionals = [];
-    for (let i = 1; i < args.length; i++) {
-      const a = args[i];
-      if (a === "--config") {
-        i += 1;
-        continue;
-      }
-      if (a.startsWith("-")) continue;
-      positionals.push(a);
-    }
+    const positionals = extractPositionals(args);
     const isEn = config.lang === "en";
     if (positionals.length === 0) {
       console.log(
@@ -675,130 +653,42 @@ export async function runCommand(args) {
   }
 
   if (cmd === "stats") {
-    const {
-      STATS_TUI_RANGES,
-      VALID_STATS_VIEWS,
-      applyStatsTuiKey,
-      collectUsageStats,
-      createStatsTuiState,
-      formatStatsCsv,
-      renderStatsTable,
-      renderStatsTuiFrame,
-    } = await import("./stats.js");
-    const viewAliases = {
-      day: "daily",
-      days: "daily",
-      "按天": "daily",
-      "每日": "daily",
-      "日报": "daily",
-      "1d": "today",
-      "今日": "today",
-      "今天": "today",
-      week: "weekly",
-      weeks: "weekly",
-      "按周": "weekly",
-      "每周": "weekly",
-      "周报": "weekly",
-      month: "monthly",
-      months: "monthly",
-      "按月": "monthly",
-      "每月": "monthly",
-      "月报": "monthly",
-      model: "models",
-      "模型": "models",
-      project: "projects",
-      "项目": "projects",
-      session: "sessions",
-      "会话": "sessions",
-    };
-    const valueTakingFlags = new Set([
-      "--config",
-      "--theme",
-      "--bar-style",
-      "--color-level",
-      "--days",
-      "--since",
-      "--until",
-      "--source",
-      "--brain-dir",
-      "--project",
-      "--model-filter",
-      "--limit",
-    ]);
-    const positionals = [];
-    for (let i = 1; i < args.length; i++) {
-      const a = args[i];
-      if (valueTakingFlags.has(a)) {
-        i += 1;
-        continue;
-      }
-      if (a.startsWith("-")) continue;
-      positionals.push(a);
-    }
-
-    let chosenView = null;
-    let extraDays = flags.days;
-    let extraAll = flags.all;
-    let extraToday = flags.today;
-    let extraSource = flags.source;
-
-    for (const rawTok of positionals) {
-      const lower = rawTok.trim().toLowerCase();
-      if (lower === "all" || rawTok === "全部" || rawTok === "全部历史") {
-        extraAll = true;
-        continue;
-      }
-      if (lower.startsWith("source=") || lower.startsWith("src=")) {
-        extraSource = lower.slice(lower.indexOf("=") + 1);
-        continue;
-      }
-      const dm = lower.match(/^(\d{1,4})d$/);
-      if (dm) {
-        const n = Number.parseInt(dm[1], 10);
-        if (n === 1) extraToday = true;
-        else if (n >= 2 && n <= 3650) extraDays = n;
-        continue;
-      }
-      const wm = lower.match(/^(\d{1,3})w$/);
-      if (wm) {
-        const n = Number.parseInt(wm[1], 10);
-        if (n >= 1 && n <= 520) extraDays = n * 7;
-        continue;
-      }
-      const mapped = Object.hasOwn(viewAliases, lower)
-        ? viewAliases[lower]
-        : Object.hasOwn(viewAliases, rawTok)
-          ? viewAliases[rawTok]
-          : lower;
-      if (VALID_STATS_VIEWS.includes(mapped)) {
-        chosenView = mapped;
-        continue;
-      }
-      process.stderr.write(
-        `agy-deck stats: unknown view "${rawTok}". Valid views: ${VALID_STATS_VIEWS.join(", ")}.\n`
-      );
+    const parsed = parseStatsArgs(args.slice(1), {
+      allowGlobalFlags: true,
+      rejectInteractive: false,
+      rejectDuplicateViewOrRange: false,
+    });
+    if (!parsed.ok) {
+      process.stderr.write(`agy-deck stats: ${parsed.error}\n`);
       process.exitCode = 1;
       return;
     }
 
-    const view = extraToday ? "today" : chosenView || "daily";
+    const opts = parsed.opts;
+    const statsConfig = opts.lang ? { ...config, lang: opts.lang } : config;
 
-    if (flags.interactive && !flags.json && !flags.csv) {
-      let tuiState = createStatsTuiState({
-        view,
-        days: extraDays,
-        all: extraAll,
-        source: extraSource,
-        lang: config.lang,
+    if (opts.interactive && !opts.json && !opts.csv) {
+      const [{ collectUsageStats }, { STATS_TUI_RANGES, createStatsTuiState, runStatsTui }] =
+        await Promise.all([import("./stats-core.js"), import("./stats-tui.js")]);
+
+      const initialState = createStatsTuiState({
+        view: opts.view,
+        days: opts.days,
+        all: opts.all,
+        since: opts.since,
+        until: opts.until,
+        source: opts.source,
+        lang: statsConfig.lang,
       });
       const reportCache = new Map();
-      const loadTuiReport = (state, { forceRefresh = false } = {}) => {
+      const loadReport = (state, { forceRefresh = false } = {}) => {
         const rangeSpec =
           STATS_TUI_RANGES.find((r) => r.id === state.rangeId) || STATS_TUI_RANGES[0];
         const isToday = state.view === "today";
         const effectiveDays = isToday ? null : state.customDays ?? rangeSpec.days;
         const effectiveAll = isToday ? false : rangeSpec.all;
-        const cacheKey = `${state.source}|${isToday ? "today" : state.rangeId}|${effectiveDays || ""}|${state.lang}`;
+        const cacheKey = `${state.source}|${isToday ? "today" : state.rangeId}|${effectiveDays || ""}|${state.since || ""}|${state.until || ""}|${state.lang}`;
+        if (forceRefresh) reportCache.clear();
         if (!forceRefresh && reportCache.has(cacheKey)) {
           const cached = reportCache.get(cacheKey);
           return { ...cached, meta: { ...cached.meta, view: state.view } };
@@ -806,112 +696,68 @@ export async function runCommand(args) {
         const rep = collectUsageStats({
           view: state.view,
           days: effectiveDays,
-          since: flags.since,
-          until: flags.until,
+          since: state.since,
+          until: state.until,
           all: effectiveAll,
           source: state.source,
-          brainDir: flags.brainDir,
-          projectFilter: flags.projectFilter,
-          modelFilter: flags.modelFilter,
-          useCache: !forceRefresh && !flags.noCache,
-          config: { ...config, lang: state.lang },
+          brainDir: opts.brainDir,
+          projectFilter: opts.projectFilter,
+          modelFilter: opts.modelFilter,
+          useCache: !forceRefresh && !opts.noCache,
+          config: { ...statsConfig, lang: state.lang },
         });
         reportCache.set(cacheKey, rep);
         return rep;
       };
 
-      // Non-TTY fallback: emit a single TUI frame cleanly and exit
-      if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        const rep = loadTuiReport(tuiState);
-        console.log(renderStatsTuiFrame(rep, tuiState, { config, theme, limit: flags.limit }));
-        return;
-      }
-
-      await new Promise((resolve) => {
-        let cleaned = false;
-        const draw = ({ forceRefresh = false } = {}) => {
-          const rep = loadTuiReport(tuiState, { forceRefresh });
-          const frame = renderStatsTuiFrame(rep, tuiState, { config, theme, limit: flags.limit });
-          process.stdout.write(`\x1b[2J\x1b[H${frame}\n`);
-        };
-        const cleanup = () => {
-          if (cleaned) return;
-          cleaned = true;
-          process.stdin.removeListener("data", onData);
-          process.stdout.removeListener("resize", onResize);
-          process.removeListener("SIGINT", cleanup);
-          process.removeListener("SIGTERM", cleanup);
-          if (typeof process.stdin.setRawMode === "function") {
-            try {
-              process.stdin.setRawMode(false);
-            } catch {
-              // Ignore raw-mode restore errors
-            }
-          }
-          process.stdin.pause();
-          process.stdout.write("\x1b[?25h\x1b[?1049l");
-          resolve();
-        };
-        const onResize = () => draw();
-        const onData = (buf) => {
-          const key = buf.toString("utf8");
-          const { state: nextState, action } = applyStatsTuiKey(tuiState, key);
-          if (action === "quit") {
-            cleanup();
-            return;
-          }
-          if (action === "refresh") {
-            reportCache.clear();
-            draw({ forceRefresh: true });
-            return;
-          }
-          if (action === "render") {
-            tuiState = nextState;
-            draw();
-          }
-        };
-
-        process.stdout.write("\x1b[?1049h\x1b[?25l");
-        if (typeof process.stdin.setRawMode === "function") {
-          process.stdin.setRawMode(true);
-        }
-        process.stdin.resume();
-        process.stdin.on("data", onData);
-        process.stdout.on("resize", onResize);
-        process.on("SIGINT", cleanup);
-        process.on("SIGTERM", cleanup);
-        draw();
+      await runStatsTui({
+        initialState,
+        loadReport,
+        config: statsConfig,
+        theme,
+        limit: opts.limit,
+        width: flags.width,
       });
       return;
     }
 
+    const { collectUsageStats, formatStatsCsv } = await import("./stats-core.js");
     const report = collectUsageStats({
-      view,
-      days: extraDays,
-      since: flags.since,
-      until: flags.until,
-      all: extraAll,
-      source: extraSource,
-      brainDir: flags.brainDir,
-      projectFilter: flags.projectFilter,
-      modelFilter: flags.modelFilter,
-      useCache: !flags.noCache,
-      config,
+      view: opts.view,
+      days: opts.days,
+      since: opts.since,
+      until: opts.until,
+      all: opts.all,
+      source: opts.source,
+      brainDir: opts.brainDir,
+      projectFilter: opts.projectFilter,
+      modelFilter: opts.modelFilter,
+      useCache: !opts.noCache,
+      config: statsConfig,
     });
-    if (flags.json) {
+    if (opts.json) {
       console.log(JSON.stringify(report, null, 2));
       return;
     }
-    if (flags.csv) {
-      process.stdout.write(formatStatsCsv(report, { limit: flags.limit }));
+    if (opts.csv) {
+      const csvLimit = opts.limitExplicit ? opts.limit : null;
+      process.stdout.write(formatStatsCsv(report, { limit: csvLimit }));
       return;
     }
-    console.log(renderStatsTable(report, { config, theme, limit: flags.limit }));
+    const { renderStatsTable } = await import("./stats-render.js");
+    console.log(
+      renderStatsTable(report, {
+        config: statsConfig,
+        theme,
+        limit: opts.limit,
+        width: flags.width,
+      })
+    );
     return;
   }
 
   if (flags.demoVariant) {
-    runDemo({
+    await runDemo({
       config,
       theme,
       demoVariant: flags.demoVariant,

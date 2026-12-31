@@ -29,7 +29,8 @@ function parseHotPathFlags(args) {
     const eq = arg.indexOf("=");
     const flag = eq > 0 ? arg.slice(0, eq) : arg;
     const inlineVal = eq > 0 ? arg.slice(eq + 1) : null;
-    const nextVal = () => (inlineVal !== null ? inlineVal : args[i + 1] ? args[++i] : null);
+    const nextVal = () =>
+      inlineVal !== null ? inlineVal : args[i + 1] && !args[i + 1].startsWith("-") ? args[++i] : null;
 
     if (flag === "--demo") hasDemo = true;
     else if (arg === "--compact") overrides.compact = true;
@@ -53,11 +54,12 @@ function parseHotPathFlags(args) {
     } else if (flag === "--bar-style") {
       const v = nextVal();
       if (v) overrides.barStyle = v;
-    } else if (flag === "--width" && inlineVal !== null) {
-      const w = Number.parseInt(inlineVal, 10);
+    } else if (flag === "--width") {
+      const w = Number.parseInt(nextVal() || "", 10);
       if (Number.isFinite(w) && w > 20) width = w;
-    } else if (flag === "--quota-mode" && inlineVal !== null) {
-      overrides.quotaMode = inlineVal;
+    } else if (flag === "--quota-mode") {
+      const v = nextVal();
+      if (v) overrides.quotaMode = v;
     }
   }
   return { overrides, width, yolo, configPath, hasDemo };

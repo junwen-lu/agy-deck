@@ -233,6 +233,23 @@ test("quota engine detects active group and dynamically adds secondary bucket on
     ]
   );
 
+  // quotaMode: "all" keeps BOTH secondary 5h and weekly buckets even when primary is Gemini
+  const fullQuota = {
+    ...mixedQuota,
+    "3p-5h": { remaining_fraction: 0.85, reset_in_seconds: 10_000 },
+  };
+  const allBuckets = resolveQuotas(fullQuota, { activeGroup: "gemini", quotaMode: "all" });
+  assert.deepEqual(
+    allBuckets.buckets.map((b) => b.id),
+    ["gemini-5h", "gemini-weekly", "3p-weekly", "3p-5h"]
+  );
+  // While quotaMode: "dynamic" keeps only secondary weekly when present
+  const dynWithBoth3p = resolveQuotas(fullQuota, { activeGroup: "gemini", quotaMode: "dynamic" });
+  assert.deepEqual(
+    dynWithBoth3p.buckets.map((b) => b.id),
+    ["gemini-5h", "gemini-weekly", "3p-weekly"]
+  );
+
   // Active-only mode hides secondary buckets
   const activeOnly = resolveQuotas(mixedQuota, { activeGroup: "gemini", quotaMode: "active" });
   assert.deepEqual(
@@ -1592,6 +1609,17 @@ test("pricing estimation and statusline cumulative cost (including agy cost.tota
     10.0
   );
 
+  // customPricing.default must NOT override known built-in models, only unknown models,
+  // and dynamic lookups must be prototype-safe (Object.hasOwn).
+  const customWithDefault = { default: { input: 99, output: 199 } };
+  assert.equal(resolveModelPricing("gemini-4-neon-xhigh", customWithDefault).input, 3.0);
+  assert.equal(resolveModelPricing("unknown-custom-model", customWithDefault).input, 99);
+  assert.equal(resolveModelPricing("toString", customWithDefault).input, 99);
+
+  // Flash models resolve to gemini-flash tier rather than being overestimated as gemini-neon
+  assert.equal(resolveModelPricing("gemini-3.8-flash-high").input, 0.3);
+  assert.equal(resolveModelPricing("gemini-2.5-flash").output, 2.5);
+
   // Format USD across sub-cent, normal, and double-digit ranges
   assert.equal(formatUsd(0.0042), "~$0.004");
   assert.equal(formatUsd(0.072), "~$0.07");
@@ -1608,14 +1636,23 @@ test("pricing estimation and statusline cumulative cost (including agy cost.tota
   });
   assert.ok(Math.abs(multiModelCost - 0.16) < 1e-6);
 
-  // Official agy payload cost.total_usd (where cost.estimated is a boolean flag)
+  // Official agy payload cost.total_usd (estimated: false renders exact "$0.42" without "~")
   const payloadCostVm = parsePayload({
     model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
     cost: { total_usd: 0.4213, subagent_usd: 0, estimated: false },
     terminal_width: 140,
   });
   assert.ok(Math.abs(payloadCostVm.session.costUsd - 0.4213) < 1e-6);
-  assert.match(stripAnsi(renderStatusline(payloadCostVm).split("\n").pop()), /~\$0\.42$/);
+  assert.equal(payloadCostVm.session.costEstimated, false);
+  assert.match(stripAnsi(renderStatusline(payloadCostVm).split("\n").pop()), /^\$0\.42$/);
+
+  const estimatedPayloadVm = parsePayload({
+    model: { id: "gemini-4-neon-xhigh", display_name: "Gemini Neon (XHigh)" },
+    cost: { total_usd: 0.4213, subagent_usd: 0, estimated: true },
+    terminal_width: 140,
+  });
+  assert.equal(estimatedPayloadVm.session.costEstimated, true);
+  assert.match(stripAnsi(renderStatusline(estimatedPayloadVm).split("\n").pop()), /~\$0\.42$/);
 
   const tmpDir = makeTempDir();
   try {
@@ -1690,6 +1727,22 @@ test("pricing estimation and statusline cumulative cost (including agy cost.tota
       env: { AGY_SOLBAR_HIDE: "cost" },
     });
     assert.doesNotMatch(stripAnsi(renderStatusline(vm, { config: hideCostCfg })), /~\$/);
+
+    // Exact official cost (estimated: false) takes precedence over local transcript estimate
+    const exactOverrideVm = parsePayload(
+      {
+        conversation_id: "conv-cost-exact",
+        transcript_path: transcriptFile,
+        agent_state: "idle",
+        model: { id: "claude-opus-5-5-high", display_name: "Claude Opus 5.5 (High)" },
+        cost: { total_usd: 0.99, estimated: false },
+        terminal_width: 140,
+      },
+      { persistState: false, nowMs: Date.parse("2026-12-30T07:02:00Z") }
+    );
+    assert.equal(exactOverrideVm.session.costUsd, 0.99);
+    assert.equal(exactOverrideVm.session.costEstimated, false);
+    assert.match(stripAnsi(renderStatusline(exactOverrideVm).split("\n").pop()), /(?<!~)\$0\.99$/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

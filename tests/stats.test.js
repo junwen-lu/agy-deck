@@ -7,9 +7,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripAnsi, visibleWidth } from "../src/ansi.js";
 import {
+  MAX_INJECT_CHARS,
   detectAntigravitySurface,
   handlePreInvocationHook,
   parseLocalSlashCommand,
+  pathsReferToSameFile,
   resolveHookMode,
 } from "../src/hook.js";
 import { computeUsageCostDetails } from "../src/pricing.js";
@@ -23,10 +25,12 @@ import {
   formatLocalDateKey,
   formatModelDisplayName,
   formatStatsCsv,
+  formatStatsTokens,
   parseFileUriToPath,
   renderStatsMarkdown,
   renderStatsTable,
   renderStatsTuiFrame,
+  runStatsTui,
   scanTranscriptForStats,
   toIsoWeekKey,
 } from "../src/stats.js";
@@ -76,6 +80,21 @@ test("pricing computeUsageCostDetails computes actual spend, uncached spend, and
     uncachedUsd: null,
     cacheSavedUsd: null,
   });
+
+  // Net cache savings deducts Claude 1.25x cacheWrite premium instead of inflating savings
+  const claudeCacheCreate = computeUsageCostDetails({
+    "claude-opus-5-5-high": {
+      inputTokens: 0,
+      cacheReadTokens: 1_000_000,
+      cacheCreateTokens: 1_000_000,
+      outputTokens: 0,
+    },
+  });
+  // claude-opus: input $4, cacheRead $0.2, cacheWrite $5
+  // actual = 0.2 + 5.0 = 5.2; uncached = (1M + 1M) * 4.0 = 8.0; net saved = 2.8 (not 3.8)
+  assert.ok(Math.abs(claudeCacheCreate.totalUsd - 5.2) < 1e-9);
+  assert.ok(Math.abs(claudeCacheCreate.uncachedUsd - 8.0) < 1e-9);
+  assert.ok(Math.abs(claudeCacheCreate.cacheSavedUsd - 2.8) < 1e-9);
 });
 
 test("scanTranscriptForStats skips zero-token stubs, inherits model on legacy lines, and tags subagents", () => {
@@ -937,81 +956,449 @@ test("SQLite conversation_summaries attribution, symlink project merging, GFM-sa
       const mainSess = report.sessions.find((s) => s.conversationId === "conv-main");
       assert.equal(mainSess?.title, "Main feature");
 
-      // GFM strikethrough guard: NO unescaped ~...~ outside backticks on any line of renderStatsMarkdown
-      const md = renderStatsMarkdown(report, { config: { lang: "zh" } });
-      for (const line of md.split("\n")) {
-        const outsideCode = line.replace(/`[^`]*`/g, "").replace(/\\~/g, "");
-        assert.equal(
-          /~[^~]+~/.test(outsideCode),
-          false,
-          `GFM strikethrough hazard found on line: ${line}`
+      // App-style SQLite schema (missing spawner_conversation_id & non_top_level, using
+      // nesting_depth + conversation_parents) must still recover workspace, parent inheritance & titles!
+      const appRoot = path.join(geminiHome, "antigravity");
+      const appBrain = path.join(appRoot, "brain");
+      writeTranscript(appBrain, "app-parent", [
+        { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+        {
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          model: "gemini-4-hydrogen-tiered-high",
+          created_at: nowIso,
+          input_tokens: 10_000,
+          cache_read_tokens: 90_000,
+          output_tokens: 1_000,
+        },
+      ]);
+      writeTranscript(appBrain, "app-child", [
+        {
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          model: "gemini-3.8-flash-medium",
+          created_at: nowIso,
+          input_tokens: 5_000,
+          cache_read_tokens: 45_000,
+          output_tokens: 500,
+        },
+      ]);
+      const appDbPath = path.join(appRoot, "conversation_summaries.db");
+      const appDb = new sqlite.DatabaseSync(appDbPath);
+      appDb.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          workspace_uris TEXT NOT NULL DEFAULT '[]',
+          parent_conversation_id TEXT NOT NULL DEFAULT '',
+          nesting_depth INTEGER NOT NULL DEFAULT 0,
+          title TEXT NOT NULL DEFAULT ''
         );
-      }
-      assert.match(md, /快捷切换：/);
-      assert.match(md, /agy-deck stats -i/);
+        CREATE TABLE conversation_parents (
+          conversation_id TEXT PRIMARY KEY,
+          parent_id TEXT NOT NULL
+        );
+      `);
+      appDb
+        .prepare(
+          "INSERT INTO conversation_summaries (conversation_id, workspace_uris, parent_conversation_id, nesting_depth, title) VALUES (?, ?, ?, ?, ?)"
+        )
+        .run("app-parent", JSON.stringify([toUri(realRepo)]), "", 0, "App Desktop Task");
+      appDb
+        .prepare(
+          "INSERT INTO conversation_summaries (conversation_id, workspace_uris, parent_conversation_id, nesting_depth, title) VALUES (?, ?, ?, ?, ?)"
+        )
+        .run("app-child", "[]", "", 1, "");
+      appDb
+        .prepare("INSERT INTO conversation_parents (conversation_id, parent_id) VALUES (?, ?)")
+        .run("app-child", "app-parent");
+      appDb.close();
 
-      // CLI shorthand & hook subcommand + non-TTY TUI single-frame fallback
-      const envIso = { ...env };
-      delete envIso.NO_COLOR;
-      const shOut = stripAnsi(
-        execFileSync(process.execPath, [CLI_ENTRY, "stats", "models", "30d", "--no-color"], {
-          encoding: "utf8",
-          env: envIso,
-        })
-      );
-      assert.match(shOut, /Gemini Neon \(XHigh\)/);
-
-      const tuiOut = stripAnsi(
-        execFileSync(process.execPath, [CLI_ENTRY, "stats", "-i", "--no-color", "--en"], {
-          encoding: "utf8",
-          env: envIso,
-        })
-      );
-      assert.match(tuiOut, /\[2 Daily\]/);
-      assert.match(tuiOut, /Range: 7d/);
-      assert.match(tuiOut, /Keys: ←\/→ or 1-7 View/);
-
-      const hookCliOut = execFileSync(process.execPath, [CLI_ENTRY, "hook", "inject", "--en"], {
-        encoding: "utf8",
-        env: envIso,
-      });
-      assert.match(hookCliOut, /Updated hookMode = "inject"/);
-
-      // Pure TUI state transitions
-      let st = createStatsTuiState({ view: "daily", days: 7, source: "cli", lang: "zh" });
-      assert.equal(st.view, "daily");
-      assert.equal(st.rangeId, "7d");
-
-      st = applyStatsTuiKey(st, "5").state;
-      assert.equal(st.view, "models");
-      st = applyStatsTuiKey(st, "\x1b[C").state;
-      assert.equal(st.view, "projects");
-      st = applyStatsTuiKey(st, "\x1bOD").state;
-      assert.equal(st.view, "models");
-      st = applyStatsTuiKey(st, "1").state;
-      assert.equal(st.view, "today");
-      // Pressing 't' from today leaves today -> daily and advances range
-      st = applyStatsTuiKey(st, "t").state;
-      assert.equal(st.view, "daily");
-      assert.equal(st.rangeId, "14d");
-      st = applyStatsTuiKey(st, "s").state;
-      assert.equal(st.source, "all");
-      st = applyStatsTuiKey(st, "l").state;
-      assert.equal(st.lang, "en");
-      assert.equal(applyStatsTuiKey(st, "r").action, "refresh");
-      assert.equal(applyStatsTuiKey(st, "q").action, "quit");
-      assert.equal(applyStatsTuiKey(st, "\x03").action, "quit");
-      assert.equal(STATS_TUI_VIEWS.length, 7);
-      assert.ok(STATS_TUI_RANGES.some((r) => r.id === "all"));
-      assert.ok(STATS_TUI_SOURCES.includes("all"));
-
-      const renderedFrame = stripAnsi(
-        renderStatsTuiFrame(report, st, { config: { noColor: true, lang: "en" } })
-      );
-      assert.match(renderedFrame, /\[2 Daily\]/);
-      assert.match(renderedFrame, /Range: 14d/);
-      assert.match(renderedFrame, /Source: All/);
+      const appReport = collectUsageStats({ view: "projects", source: "app", env, useCache: false });
+      const appProj = appReport.projects.find((p) => p.label === "real-workspace");
+      assert.ok(appProj, "Expected App SQLite schema without spawner_conversation_id to attribute real-workspace");
+      assert.equal(appProj.sessions, 2);
+      const appParentSess = appReport.sessions.find((s) => s.conversationId === "app-parent");
+      assert.equal(appParentSess?.title, "App Desktop Task");
     }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Node-20-safe GFM strikethrough guard, CLI shorthand, hook subcommand, and TUI state engine run unconditionally", async () => {
+  const tmpDir = makeTempDir();
+  try {
+    const geminiHome = path.join(tmpDir, "gemini");
+    const cliRoot = path.join(geminiHome, "antigravity-cli");
+    const brainDir = path.join(cliRoot, "brain");
+    const nowIso = new Date().toISOString();
+
+    fs.mkdirSync(cliRoot, { recursive: true });
+    fs.writeFileSync(
+      path.join(cliRoot, "history.jsonl"),
+      `${JSON.stringify({ conversationId: "conv-tilde", workspace: "/Users/dev/tilde~repo~1", timestamp: Date.now() })}\n`,
+      "utf8"
+    );
+    writeTranscript(brainDir, "conv-tilde", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-neon-xhigh",
+        created_at: nowIso,
+        input_tokens: 20_000,
+        cache_read_tokens: 180_000,
+        output_tokens: 2_000,
+      },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "claude-opus-5-5-high",
+        created_at: nowIso,
+        input_tokens: 10_000,
+        cache_read_tokens: 50_000,
+        output_tokens: 1_000,
+      },
+    ]);
+
+    const env = {
+      ...process.env,
+      AGY_GEMINI_HOME: geminiHome,
+      XDG_CONFIG_HOME: path.join(tmpDir, "cfg"),
+      XDG_CACHE_HOME: path.join(tmpDir, "cache"),
+    };
+    delete env.NO_COLOR;
+
+    const report = collectUsageStats({ view: "daily", env, useCache: false });
+
+    // GFM strikethrough guard: NO unescaped ~...~ outside backticks on any line of renderStatsMarkdown
+    const md = renderStatsMarkdown(report, { config: { lang: "zh" } });
+    for (const line of md.split("\n")) {
+      const outsideCode = line.replace(/`[^`]*`/g, "").replace(/\\~/g, "");
+      assert.equal(
+        /~[^~]+~/.test(outsideCode),
+        false,
+        `GFM strikethrough hazard found on line: ${line}`
+      );
+    }
+    assert.match(md, /快捷切换：/);
+    assert.match(md, /agy-deck stats -i/);
+
+    // CLI shorthand, --model <val> space syntax, hook subcommand & non-TTY TUI fallback
+    const shOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "stats", "models", "30d", "--no-color"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(shOut, /Gemini Neon \(XHigh\)/);
+
+    const modelFilterOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "stats", "models", "--model", "claude", "--no-color"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(modelFilterOut, /Claude Opus 5\.5 \(High\)/);
+    assert.doesNotMatch(modelFilterOut, /Gemini Neon/);
+
+    const tuiOut = stripAnsi(
+      execFileSync(process.execPath, [CLI_ENTRY, "stats", "-i", "--no-color", "--en"], {
+        encoding: "utf8",
+        env,
+      })
+    );
+    assert.match(tuiOut, /\[2 Daily\]/);
+    assert.match(tuiOut, /Range: 7d/);
+    assert.match(tuiOut, /Keys: ←\/→ or 1-7 View/);
+
+    const hookCliOut = execFileSync(process.execPath, [CLI_ENTRY, "hook", "inject", "--en"], {
+      encoding: "utf8",
+      env,
+    });
+    assert.match(hookCliOut, /Updated hookMode = "inject"/);
+
+    // Pure TUI state transitions + clearing initial --since/--until when switching range or today
+    let st = createStatsTuiState({
+      view: "daily",
+      days: 7,
+      since: "2026-12-01",
+      until: "2026-12-15",
+      source: "cli",
+      lang: "zh",
+    });
+    assert.equal(st.view, "daily");
+    assert.equal(st.since, "2026-12-01");
+
+    st = applyStatsTuiKey(st, "5").state;
+    assert.equal(st.view, "models");
+    st = applyStatsTuiKey(st, "\x1b[C").state;
+    assert.equal(st.view, "projects");
+    st = applyStatsTuiKey(st, "\x1bOD").state;
+    assert.equal(st.view, "models");
+    st = applyStatsTuiKey(st, "1").state;
+    assert.equal(st.view, "today");
+    assert.equal(st.since, null);
+    assert.equal(st.until, null);
+    st = applyStatsTuiKey(st, "t").state;
+    assert.equal(st.view, "daily");
+    assert.equal(st.rangeId, "14d");
+    st = applyStatsTuiKey(st, "s").state;
+    assert.equal(st.source, "all");
+    st = applyStatsTuiKey(st, "l").state;
+    assert.equal(st.lang, "en");
+    assert.equal(applyStatsTuiKey(st, "r").action, "refresh");
+    assert.equal(applyStatsTuiKey(st, "q").action, "quit");
+    assert.equal(applyStatsTuiKey(st, "\x03").action, "quit");
+    assert.equal(STATS_TUI_VIEWS.length, 7);
+    assert.ok(STATS_TUI_RANGES.some((r) => r.id === "all"));
+    assert.ok(STATS_TUI_SOURCES.includes("all"));
+
+    // Color rendering assertion: custom colors.text MUST emit ANSI truecolor sequence (regression for resolvedTheme.value bug)
+    const coloredTable = renderStatsTable(report, {
+      config: { lang: "en", noColor: false, colorLevel: "truecolor", colors: { text: "#123456" } },
+      env,
+    });
+    assert.match(coloredTable, /\x1b\[38;2;18;52;86m/);
+    const coloredTui = renderStatsTuiFrame(report, st, {
+      config: { lang: "en", noColor: false, colorLevel: "truecolor", colors: { text: "#123456" } },
+      env,
+    });
+    assert.match(coloredTui, /\x1b\[38;2;18;52;86mEN\x1b\[0m/);
+
+    // Narrow 80-col table stays within 80 columns on every line
+    const narrowTable = stripAnsi(
+      renderStatsTable(report, { config: { lang: "en", noColor: true }, width: 80, env })
+    );
+    for (const line of narrowTable.split("\n")) {
+      if (line.startsWith("✦") || line.startsWith("Est. Cost") || line.startsWith("↑Input") || line.startsWith("Top ")) {
+        continue;
+      }
+      assert.ok(
+        visibleWidth(line) <= 80,
+        `Expected table line width <= 80, got ${visibleWidth(line)}: ${line}`
+      );
+    }
+
+    // Crash-safe TUI cleanup restores cursor, exits alt screen, and disables raw mode on draw failure
+    const writes = [];
+    let rawModeCalls = [];
+    const fakeStdin = {
+      isTTY: true,
+      setRawMode: (v) => rawModeCalls.push(v),
+      resume: () => {},
+      pause: () => {},
+      on: () => {},
+      removeListener: () => {},
+    };
+    const fakeStdout = {
+      isTTY: true,
+      write: (s) => writes.push(s),
+      on: () => {},
+      removeListener: () => {},
+    };
+    await assert.rejects(
+      runStatsTui({
+        initialState: st,
+        loadReport: () => {
+          throw new Error("boom");
+        },
+        stdin: fakeStdin,
+        stdout: fakeStdout,
+      }),
+      /boom/
+    );
+    assert.deepEqual(rawModeCalls, [true, false]);
+    assert.ok(writes.some((w) => w.includes("\x1b[?25h\x1b[?1049l")));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("v0.4.1 hardening: totals consistency, CHECKPOINT tokens, project overflow/disambiguation, cache pruning, hook clamping & validation", async () => {
+  const tmpDir = makeTempDir();
+  try {
+    const geminiHome = path.join(tmpDir, "gemini");
+    const cliRoot = path.join(geminiHome, "antigravity-cli");
+    const appRoot = path.join(geminiHome, "antigravity");
+    const cliBrain = path.join(cliRoot, "brain");
+    const appBrain = path.join(appRoot, "brain");
+    const cacheDir = path.join(tmpDir, "cache");
+    const cachePath = path.join(cacheDir, "stats-cache.json");
+    const nowIso = new Date().toISOString();
+
+    fs.mkdirSync(cliRoot, { recursive: true });
+    const historyLines = [];
+
+    // 1. 0-token abandoned session must NOT inflate totals.sessions or totals.turns
+    writeTranscript(cliBrain, "conv-abandoned", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+    ]);
+
+    // 2. CHECKPOINT compaction call with real tokens must be counted
+    writeTranscript(cliBrain, "conv-checkpoint", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-hydrogen-tiered-high",
+        created_at: nowIso,
+        input_tokens: 10_000,
+        cache_read_tokens: 90_000,
+        output_tokens: 1_000,
+      },
+      {
+        type: "CHECKPOINT",
+        created_at: nowIso,
+        input_tokens: 5_000,
+        cache_read_tokens: 50_000,
+        output_tokens: 500,
+      },
+    ]);
+    historyLines.push(JSON.stringify({ conversationId: "conv-checkpoint", workspace: "/work/alpha/demo-kit" }));
+
+    // 3. Colliding project basename + 20 extra projects to test disambiguation, overflow row & hook inject clamping
+    writeTranscript(cliBrain, "conv-dup", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-3.8-flash-medium",
+        created_at: nowIso,
+        input_tokens: 8_000,
+        cache_read_tokens: 32_000,
+        output_tokens: 800,
+      },
+    ]);
+    historyLines.push(JSON.stringify({ conversationId: "conv-dup", workspace: "/work/beta/demo-kit" }));
+
+    for (let i = 1; i <= 18; i++) {
+      const id = `conv-p-${String(i).padStart(2, "0")}`;
+      writeTranscript(cliBrain, id, [
+        { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+        {
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          model: "gemini-4-neon-xhigh",
+          created_at: nowIso,
+          input_tokens: 1000 * i,
+          cache_read_tokens: 5000 * i,
+          output_tokens: 200 * i,
+        },
+      ]);
+      historyLines.push(JSON.stringify({ conversationId: id, workspace: `/work/proj/app-${i}` }));
+    }
+    fs.writeFileSync(path.join(cliRoot, "history.jsonl"), `${historyLines.join("\n")}\n`, "utf8");
+
+    // Also write one App transcript so --source=all pruning is tested
+    const appConvPath = writeTranscript(appBrain, "conv-app-prune", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "MODEL_PLACEHOLDER_M535",
+        created_at: nowIso,
+        input_tokens: 2_000,
+        cache_read_tokens: 8_000,
+        output_tokens: 300,
+      },
+    ]);
+
+    const env = { ...process.env, AGY_GEMINI_HOME: geminiHome, XDG_CACHE_HOME: cacheDir };
+    const rep = collectUsageStats({ view: "monthly", all: true, source: "cli", env, cachePath });
+
+    // Totals match sum of monthly rows (0-token abandoned session excluded!)
+    const monthlySessSum = rep.monthly.reduce((s, r) => s + r.sessions, 0);
+    const monthlyTurnsSum = rep.monthly.reduce((s, r) => s + r.turns, 0);
+    assert.equal(rep.totals.sessions, 20);
+    assert.equal(rep.totals.sessions, monthlySessSum);
+    assert.equal(rep.totals.turns, 20);
+    assert.equal(rep.totals.turns, monthlyTurnsSum);
+    // CHECKPOINT call counted on conv-checkpoint (2 calls total: 1 planner + 1 checkpoint)
+    const cpSess = rep.sessions.find((s) => s.conversationId === "conv-checkpoint");
+    assert.equal(cpSess.calls, 2);
+    assert.equal(cpSess.inputTokens, 15_000);
+    assert.equal(cpSess.cacheReadTokens, 140_000);
+
+    // Colliding basenames disambiguated as alpha/demo-kit & beta/demo-kit
+    assert.ok(rep.projects.some((p) => p.label === "alpha/demo-kit"));
+    assert.ok(rep.projects.some((p) => p.label === "beta/demo-kit"));
+
+    // Projects overflow row in both terminal table & Markdown when > limit
+    const projRep = { ...rep, meta: { ...rep.meta, view: "projects" } };
+    const projTableZh = stripAnsi(renderStatsTable(projRep, { config: { lang: "zh", noColor: true }, limit: 5 }));
+    assert.match(projTableZh, /… 其他 15 个项目/);
+    const projMdEn = renderStatsMarkdown(projRep, { config: { lang: "en" }, limit: 5 });
+    assert.match(projMdEn, /… 15 more projects/);
+
+    // Model display formatting & token formatting trailing zero strip
+    assert.equal(formatModelDisplayName("gemini-4-hydrogen-tiered-high"), "Gemini Hydrogen (High)");
+    assert.equal(formatModelDisplayName("gemini-3.8-flash-medium"), "Gemini 3.8 Flash (Medium)");
+    assert.equal(formatModelDisplayName("claude-opus-4-6-high"), "Claude Opus 4.6 (High)");
+    assert.equal(formatModelDisplayName("MODEL_PLACEHOLDER_M535"), "Placeholder (M535)");
+    assert.equal(formatStatsTokens(1_400_000_000), "1.4B");
+    assert.equal(formatStatsTokens(1_000_000_000), "1B");
+
+    // Cache pruning works for --source=all AND --brain-dir does not pollute global stats-cache.json
+    collectUsageStats({ view: "monthly", all: true, source: "all", env, cachePath });
+    let cacheObj = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+    assert.ok(Object.hasOwn(cacheObj.files, "app:conv-app-prune"));
+    fs.rmSync(path.dirname(path.dirname(path.dirname(appConvPath))), { recursive: true, force: true });
+    collectUsageStats({ view: "monthly", all: true, source: "all", env, cachePath });
+    cacheObj = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+    assert.equal(Object.hasOwn(cacheObj.files, "app:conv-app-prune"), false);
+
+    // Ad-hoc --brain-dir must NOT write custom:* entries into global cache
+    const customBrain = path.join(tmpDir, "adhoc-brain");
+    writeTranscript(customBrain, "conv-adhoc", [
+      { type: "USER_INPUT", source: "USER_EXPLICIT", created_at: nowIso },
+      {
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        model: "gemini-4-neon-xhigh",
+        created_at: nowIso,
+        input_tokens: 1_000,
+        output_tokens: 100,
+      },
+    ]);
+    collectUsageStats({ view: "daily", brainDir: customBrain, env });
+    const globalCache = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+    assert.equal(Object.keys(globalCache.files).some((k) => k.startsWith("custom:")), false);
+
+    // Strict hook argument validation: invalid --since / --source / swallowed flag return null (pass to LLM)
+    assert.equal(parseLocalSlashCommand("/stats --since=yesterday"), null);
+    assert.equal(parseLocalSlashCommand("/stats --source=bogus"), null);
+    assert.equal(parseLocalSlashCommand("/stats --project --json"), null);
+    assert.equal(parseLocalSlashCommand("/stats --model --json"), null);
+
+    // Anchored surface detection: workspace folder named antigravity-cli-demo is NOT classified as CLI
+    assert.equal(
+      detectAntigravitySurface({ transcriptPath: "/Users/dev/code/antigravity-cli-demo/notes.md" }),
+      "unknown"
+    );
+
+    // Windows case-insensitive main entry detection
+    assert.equal(
+      pathsReferToSameFile("C:\\Users\\Dev\\src\\hook.js", "c:\\users\\dev\\src\\hook.js", {
+        platform: "win32",
+      }),
+      true
+    );
+
+    // CLI hook inject mode trims --json to active view & enforces MAX_INJECT_CHARS cap
+    const cliInjectJson = await handlePreInvocationHook(
+      {
+        invocationNum: 0,
+        lastUserInput: "/stats projects --json --limit=5",
+        transcriptPath: "/Users/dev/.gemini/antigravity-cli/brain/c1/transcript.jsonl",
+      },
+      { env }
+    );
+    const sysMsg = cliInjectJson.injectSteps[0].systemMessage.systemMessage;
+    assert.ok(sysMsg.length <= MAX_INJECT_CHARS + 600);
+    assert.match(sysMsg, /"truncated": true/);
+    assert.doesNotMatch(sysMsg, /"sessions": \[/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

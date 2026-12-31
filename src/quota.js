@@ -244,15 +244,16 @@ export function resolveQuotas(
   }
 
   if (quotaMode !== "active") {
-    const secondaryWeekly = allBuckets.filter(
-      (b) => b.group !== primaryGroup && b.window === "weekly"
-    );
-    const secondaryFallback =
-      secondaryWeekly.length > 0
-        ? secondaryWeekly
-        : allBuckets.filter((b) => b.group !== primaryGroup);
+    const secondaryAll = allBuckets.filter((b) => b.group !== primaryGroup);
+    const secondaryWeekly = secondaryAll.filter((b) => b.window === "weekly");
+    const secondaryCandidates =
+      quotaMode === "all"
+        ? secondaryAll
+        : secondaryWeekly.length > 0
+          ? secondaryWeekly
+          : secondaryAll;
 
-    for (const sec of secondaryFallback) {
+    for (const sec of secondaryCandidates) {
       const shouldInclude =
         quotaMode === "all" || sec.usedPct >= 0.5 || sec.burnEtaSeconds !== null;
       if (!shouldInclude) continue;

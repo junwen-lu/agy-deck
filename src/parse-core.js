@@ -341,6 +341,7 @@ export function detectYoloMode(
 
 const EFFORT_NORMALIZE = {
   xhigh: { label: "XHigh", tier: "xhigh" },
+  extra: { label: "XHigh", tier: "xhigh" },
   max: { label: "Max", tier: "xhigh" },
   ultra: { label: "Ultra", tier: "xhigh" },
   high: { label: "High", tier: "high" },
@@ -351,7 +352,7 @@ const EFFORT_NORMALIZE = {
   min: { label: "Min", tier: "low" },
 };
 
-const TRAILING_EFFORT_RE = /\s*\((xhigh|max|ultra|high|medium|med|low|minimal|min)\)\s*$/i;
+const TRAILING_EFFORT_RE = /\s*\((xhigh|extra|max|ultra|high|medium|med|low|minimal|min)\)\s*$/i;
 
 export function parseModelInfo(modelObj) {
   if (!modelObj) {
@@ -490,7 +491,9 @@ export function parsePayload(raw, options = {}) {
   const turnCursor = peekTurnCursor(transcriptParsed, agentState);
 
   const cwd = data.workspace?.current_dir || data.cwd || null;
-  const dirName = cwd ? path.basename(cwd) : null;
+  const dirName = cwd
+    ? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop() || path.basename(cwd)
+    : null;
   const branch = data.vcs?.branch || data.workspace?.git_branch || null;
   const dirty = Boolean(data.vcs?.dirty);
 
@@ -639,6 +642,12 @@ export function parsePayload(raw, options = {}) {
         ? rawSession.cost_usd
         : null;
 
+  const hasExactOfficialCost =
+    data.cost?.estimated === false &&
+    typeof data.cost?.total_usd === "number" &&
+    Number.isFinite(data.cost.total_usd) &&
+    data.cost.total_usd > 0;
+
   const payloadEstimatedCost =
     typeof data.cost?.total_usd === "number" &&
     Number.isFinite(data.cost.total_usd) &&
@@ -653,9 +662,18 @@ export function parsePayload(raw, options = {}) {
   const sessionCostUsd =
     rawSessionCost !== null && Number.isFinite(rawSessionCost) && rawSessionCost >= 0
       ? rawSessionCost
-      : turnMetrics.sessionCostUsd !== null
-        ? turnMetrics.sessionCostUsd
-        : payloadEstimatedCost;
+      : hasExactOfficialCost
+        ? data.cost.total_usd
+        : turnMetrics.sessionCostUsd !== null
+          ? turnMetrics.sessionCostUsd
+          : payloadEstimatedCost;
+
+  const sessionCostEstimated =
+    rawSessionCost !== null && Number.isFinite(rawSessionCost) && rawSessionCost >= 0
+      ? true
+      : hasExactOfficialCost
+        ? false
+        : true;
 
   const lastTurnCostUsd =
     typeof rawSession.last_turn_cost_usd === "number" &&
@@ -712,7 +730,7 @@ export function parsePayload(raw, options = {}) {
 
   const yolo = detectYoloMode(data, {
     env,
-    detectRuntimeYolo,
+    detectRuntimeYolo: detectRuntimeYolo && config.fields?.yoloBadge !== false,
     agySettingsPath,
     ancestorArgs,
   });
@@ -823,6 +841,7 @@ export function parsePayload(raw, options = {}) {
       totalInputTokens,
       totalOutputTokens: sessionTotalOutputTokens,
       costUsd: sessionCostUsd,
+      costEstimated: sessionCostEstimated,
       lastTurnCostUsd,
       lastTurnUsage: turnMetrics.lastTurnUsage,
     },

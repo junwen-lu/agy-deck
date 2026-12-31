@@ -2,92 +2,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseStatsArgs, splitCommandArgs } from "./stats-args.js";
 
-const STATS_VIEW_ALIASES = Object.freeze({
-  daily: "daily",
-  day: "daily",
-  days: "daily",
-  "按天": "daily",
-  "每日": "daily",
-  "日报": "daily",
-  today: "today",
-  "1d": "today",
-  "今日": "today",
-  "今天": "today",
-  weekly: "weekly",
-  week: "weekly",
-  weeks: "weekly",
-  "按周": "weekly",
-  "每周": "weekly",
-  "周报": "weekly",
-  monthly: "monthly",
-  month: "monthly",
-  months: "monthly",
-  "按月": "monthly",
-  "每月": "monthly",
-  "月报": "monthly",
-  models: "models",
-  model: "models",
-  "模型": "models",
-  projects: "projects",
-  project: "projects",
-  "项目": "projects",
-  sessions: "sessions",
-  session: "sessions",
-  "会话": "sessions",
-});
-
-const STATS_VALID_SOURCES = new Set(["cli", "app", "ide", "all"]);
-
-function parseShorthandRange(token) {
-  const lower = token.toLowerCase();
-  if (lower === "all" || lower === "全部" || lower === "全部历史") {
-    return { all: true };
-  }
-  const dm = lower.match(/^(\d{1,4})d$/);
-  if (dm) {
-    const n = Number.parseInt(dm[1], 10);
-    if (n === 1) return { today: true };
-    if (n >= 2 && n <= 3650) return { days: n };
-  }
-  const wm = lower.match(/^(\d{1,3})w$/);
-  if (wm) {
-    const n = Number.parseInt(wm[1], 10);
-    if (n >= 1 && n <= 520) return { days: n * 7 };
-  }
-  return null;
-}
-
-function splitArgs(raw) {
-  const tokens = [];
-  let cur = "";
-  let quote = null;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (quote) {
-      if (ch === quote) {
-        quote = null;
-      } else {
-        cur += ch;
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (/\s/.test(ch)) {
-      if (cur) {
-        tokens.push(cur);
-        cur = "";
-      }
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur) tokens.push(cur);
-  return tokens;
-}
+export const MAX_INJECT_CHARS = 12_000;
+const MAX_INLINE_JSON_CHARS = 24_000;
 
 /**
  * Parse a pure slash command intended for zero-token local execution in `agy`.
- * Returns null for normal chat or when extra natural-language prompt text is present
+ * Returns null for normal chat or when extra natural-language prompt text / invalid args are present
  * so the LLM can still handle analytical prompts like "/stats 帮我分析为什么昨天最贵".
  */
 export function parseLocalSlashCommand(rawInput) {
@@ -95,7 +17,7 @@ export function parseLocalSlashCommand(rawInput) {
   const trimmed = rawInput.trim();
   if (!trimmed.startsWith("/")) return null;
 
-  const tokens = splitArgs(trimmed);
+  const tokens = splitCommandArgs(trimmed);
   if (tokens.length === 0) return null;
 
   const head = tokens[0].toLowerCase();
@@ -126,120 +48,13 @@ export function parseLocalSlashCommand(rawInput) {
   }
 
   if (command === "stats") {
-    const opts = {
-      view: "daily",
-      days: null,
-      since: null,
-      until: null,
-      all: false,
-      today: false,
-      source: "cli",
-      sourceExplicit: false,
-      brainDir: null,
-      projectFilter: null,
-      modelFilter: null,
-      limit: 15,
-      noCache: false,
-      json: false,
-      csv: false,
-      lang: null,
-    };
-    let sawView = false;
-    let sawRange = false;
-
-    for (let i = 0; i < rest.length; i++) {
-      const arg = rest[i];
-      if (!arg.startsWith("-")) {
-        const lower = arg.toLowerCase();
-        // Interactive menu triggers fall through to the LLM + SKILL.md (ask_question workflow)
-        if (lower === "switch" || lower === "menu" || lower === "tui" || arg === "切换") {
-          return null;
-        }
-        // Ergonomic source=all / src=app shorthand
-        if (lower.startsWith("source=") || lower.startsWith("src=")) {
-          const val = lower.slice(lower.indexOf("=") + 1);
-          if (!STATS_VALID_SOURCES.has(val)) return null;
-          opts.source = val;
-          opts.sourceExplicit = true;
-          continue;
-        }
-        // View shorthand (English + Chinese)
-        const mapped = Object.hasOwn(STATS_VIEW_ALIASES, lower)
-          ? STATS_VIEW_ALIASES[lower]
-          : Object.hasOwn(STATS_VIEW_ALIASES, arg)
-            ? STATS_VIEW_ALIASES[arg]
-            : null;
-        if (mapped) {
-          if (sawView) return null;
-          opts.view = mapped;
-          sawView = true;
-          continue;
-        }
-        // Range shorthand (7d, 14d, 30d, 2w, all, 全部)
-        const range = parseShorthandRange(arg);
-        if (range) {
-          if (sawRange) return null;
-          if (range.all) opts.all = true;
-          else if (range.today) opts.today = true;
-          else if (range.days) opts.days = range.days;
-          sawRange = true;
-          continue;
-        }
-        // Contains non-view freeform prose (e.g. "/stats why is cost high?") -> hand to LLM
-        return null;
-      }
-
-      if (arg === "-i" || arg === "--interactive" || arg === "--tui" || arg === "--menu") {
-        // Let the LLM handle interactive chat switching via ask_question
-        return null;
-      }
-      if (arg === "--all") opts.all = true;
-      else if (arg === "--today") opts.today = true;
-      else if (arg === "--no-cache") opts.noCache = true;
-      else if (arg === "--json") opts.json = true;
-      else if (arg === "--csv") opts.csv = true;
-      else if (arg === "--en") opts.lang = "en";
-      else if (arg === "--zh") opts.lang = "zh";
-      else if (arg.startsWith("--days=")) {
-        const d = Number.parseInt(arg.slice("--days=".length), 10);
-        if (!Number.isFinite(d) || d <= 0) return null;
-        opts.days = d;
-      } else if (arg === "--days" && rest[i + 1]) {
-        const d = Number.parseInt(rest[++i], 10);
-        if (!Number.isFinite(d) || d <= 0) return null;
-        opts.days = d;
-      } else if (arg.startsWith("--since=")) opts.since = arg.slice("--since=".length);
-      else if (arg === "--since" && rest[i + 1]) opts.since = rest[++i];
-      else if (arg.startsWith("--until=")) opts.until = arg.slice("--until=".length);
-      else if (arg === "--until" && rest[i + 1]) opts.until = rest[++i];
-      else if (arg.startsWith("--source=")) {
-        opts.source = arg.slice("--source=".length);
-        opts.sourceExplicit = true;
-      } else if (arg === "--source" && rest[i + 1]) {
-        opts.source = rest[++i];
-        opts.sourceExplicit = true;
-      }
-      else if (arg.startsWith("--brain-dir=")) opts.brainDir = arg.slice("--brain-dir=".length);
-      else if (arg === "--brain-dir" && rest[i + 1]) opts.brainDir = rest[++i];
-      else if (arg.startsWith("--project=")) opts.projectFilter = arg.slice("--project=".length);
-      else if (arg === "--project" && rest[i + 1]) opts.projectFilter = rest[++i];
-      else if (arg.startsWith("--model=")) opts.modelFilter = arg.slice("--model=".length);
-      else if (arg === "--model" && rest[i + 1]) opts.modelFilter = rest[++i];
-      else if (arg.startsWith("--limit=")) {
-        const lim = Number.parseInt(arg.slice("--limit=".length), 10);
-        if (!Number.isFinite(lim) || lim <= 0) return null;
-        opts.limit = lim;
-      } else if (arg === "--limit" && rest[i + 1]) {
-        const lim = Number.parseInt(rest[++i], 10);
-        if (!Number.isFinite(lim) || lim <= 0) return null;
-        opts.limit = lim;
-      } else {
-        return null;
-      }
-    }
-
-    if (opts.today) opts.view = "today";
-    return { command: "stats", opts };
+    const parsed = parseStatsArgs(rest, {
+      allowGlobalFlags: false,
+      rejectInteractive: true,
+      rejectDuplicateViewOrRange: true,
+    });
+    if (!parsed.ok) return null;
+    return { command: "stats", opts: parsed.opts };
   }
 
   if (command === "doctor" || command === "config") {
@@ -296,19 +111,26 @@ export function parseLocalSlashCommand(rawInput) {
 
 /**
  * Identify the active Antigravity host surface from PreInvocation payload paths.
- * Antigravity uses product-specific directories:
- * - CLI: `antigravity-cli/`
- * - IDE: `antigravity-ide/`
- * - Desktop App (Antigravity 2.0): `antigravity/`
+ * Anchored on `.gemini/` (or `<product>/brain`) so unrelated workspace names like
+ * `/Users/dev/antigravity-cli-demo` are never misclassified.
  */
 export function detectAntigravitySurface(payload) {
   if (!payload || typeof payload !== "object") return "unknown";
   const candidates = [payload.transcriptPath, payload.artifactDirectoryPath];
   for (const raw of candidates) {
     if (typeof raw !== "string" || !raw) continue;
-    if (/(?:^|[\\/])antigravity-cli(?:[\\/]|$)/i.test(raw)) return "cli";
-    if (/(?:^|[\\/])antigravity-ide(?:[\\/]|$)/i.test(raw)) return "ide";
-    if (/(?:^|[\\/])antigravity(?:[\\/]|$)/i.test(raw)) return "app";
+    if (/(?:^|[\\/])\.gemini[\\/]antigravity-cli(?:[\\/]|$)/i.test(raw)) return "cli";
+    if (/(?:^|[\\/])\.gemini[\\/]antigravity-ide(?:[\\/]|$)/i.test(raw)) return "ide";
+    if (/(?:^|[\\/])\.gemini[\\/]antigravity(?:[\\/]|$)/i.test(raw)) return "app";
+    if (/(?:^|[\\/])antigravity-cli[\\/](?:brain|\.system_generated)(?:[\\/]|$)/i.test(raw)) {
+      return "cli";
+    }
+    if (/(?:^|[\\/])antigravity-ide[\\/](?:brain|\.system_generated)(?:[\\/]|$)/i.test(raw)) {
+      return "ide";
+    }
+    if (/(?:^|[\\/])antigravity[\\/](?:brain|\.system_generated)(?:[\\/]|$)/i.test(raw)) {
+      return "app";
+    }
   }
   return "unknown";
 }
@@ -330,6 +152,55 @@ export function resolveHookMode(payload, config) {
   return detectAntigravitySurface(payload) === "cli" ? "inject" : "inline";
 }
 
+/**
+ * Build a compact view-focused JSON payload for hook output so `/stats --json`
+ * never dumps multi-megabyte full-history session tables into the LLM context window.
+ */
+function buildCompactHookJson(report, limit) {
+  const view = report.meta?.view || "daily";
+  const safeLimit = Math.max(1, limit);
+  const compact = {
+    meta: report.meta,
+    totals: report.totals,
+  };
+  const key = view === "today" ? "daily" : view;
+  const fullList = Array.isArray(report[key]) ? report[key] : report.daily;
+  if (key === "projects" || key === "sessions" || fullList.length > safeLimit * 3) {
+    const cap = key === "projects" || key === "sessions" ? safeLimit : safeLimit * 3;
+    compact[key] = fullList.slice(0, cap);
+    if (fullList.length > cap) {
+      compact.truncated = true;
+      compact.totalItems = fullList.length;
+    }
+  } else {
+    compact[key] = fullList;
+  }
+  return compact;
+}
+
+/**
+ * Enforce a hard character cap on injected hook content so unexpectedly large tables
+ * or raw JSON/CSV exports can never bloat or compact the active CLI conversation.
+ */
+function clampHookContent(content, maxChars, { isEn = false } = {}) {
+  if (typeof content !== "string" || content.length <= maxChars) return content;
+  const notice = isEn
+    ? "\n\n> _(Output truncated to stay within context budget; run `agy-deck stats` directly in your terminal for the full export.)_"
+    : "\n\n> _（输出已截断以保护上下文预算；如需完整数据请在终端直接运行 `agy-deck stats`。）_";
+  const budget = Math.max(200, maxChars - notice.length - 10);
+  let slice = content.slice(0, budget);
+  const lastNl = slice.lastIndexOf("\n");
+  if (lastNl > budget * 0.5) {
+    slice = slice.slice(0, lastNl);
+  }
+  // Close any open fenced code block cleanly
+  const fences = (slice.match(/^```/gm) || []).length;
+  if (fences % 2 === 1) {
+    slice += "\n```";
+  }
+  return `${slice}${notice}`;
+}
+
 function makeMarkdownTerminateResult(markdown) {
   return {
     injectSteps: [
@@ -346,7 +217,8 @@ function makeMarkdownTerminateResult(markdown) {
   };
 }
 
-function makeInjectedSystemResult(markdown, rawInput = "") {
+function makeInjectedSystemResult(markdown, rawInput = "", { isEn = false } = {}) {
+  const safeMarkdown = clampHookContent(markdown, MAX_INJECT_CHARS, { isEn });
   const cmdLabel = typeof rawInput === "string" ? rawInput.trim() : "";
   const header = cmdLabel
     ? `[agy-deck pre-computed output for \`${cmdLabel}\`]`
@@ -357,7 +229,7 @@ function makeInjectedSystemResult(markdown, rawInput = "") {
     "Reply immediately with the Markdown below verbatim. Do NOT run any tools, shell commands, or add extra preamble.",
     "(Applies only to this turn; ignore this message on subsequent turns.)",
     "",
-    markdown,
+    safeMarkdown,
   ].join("\n");
   return {
     injectSteps: [
@@ -370,9 +242,9 @@ function makeInjectedSystemResult(markdown, rawInput = "") {
   };
 }
 
-function makeHookResult(markdown, { deliveryMode, rawInput }) {
+function makeHookResult(markdown, { deliveryMode, rawInput, isEn = false }) {
   if (deliveryMode === "inject") {
-    return makeInjectedSystemResult(markdown, rawInput);
+    return makeInjectedSystemResult(markdown, rawInput, { isEn });
   }
   return makeMarkdownTerminateResult(markdown);
 }
@@ -394,10 +266,14 @@ export async function handlePreInvocationHook(payload, { env = process.env, nowM
   const deliveryMode = resolveHookMode(payload, config);
   if (deliveryMode === "passthrough") return {};
 
-  const deliveryCtx = { deliveryMode, rawInput: payload.lastUserInput };
+  const isEn = config.lang === "en";
+  const deliveryCtx = { deliveryMode, rawInput: payload.lastUserInput, isEn };
 
   if (parsed.command === "stats") {
-    const { collectUsageStats, formatStatsCsv, renderStatsMarkdown } = await import("./stats.js");
+    const [{ collectUsageStats, formatStatsCsv }, { renderStatsMarkdown }] = await Promise.all([
+      import("./stats-core.js"),
+      import("./stats-render.js"),
+    ]);
     const effectiveSource =
       parsed.opts.sourceExplicit || parsed.opts.brainDir
         ? parsed.opts.source
@@ -423,13 +299,24 @@ export async function handlePreInvocationHook(payload, { env = process.env, nowM
     });
 
     if (parsed.opts.json) {
-      return makeHookResult(`\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\``, deliveryCtx);
+      const jsonObj =
+        deliveryMode === "inject"
+          ? buildCompactHookJson(report, parsed.opts.limit)
+          : report;
+      let body = `\`\`\`json\n${JSON.stringify(jsonObj, null, 2)}\n\`\`\``;
+      if (deliveryMode !== "inject" && body.length > MAX_INLINE_JSON_CHARS) {
+        const compact = buildCompactHookJson(report, parsed.opts.limit);
+        body = clampHookContent(
+          `\`\`\`json\n${JSON.stringify(compact, null, 2)}\n\`\`\``,
+          MAX_INLINE_JSON_CHARS,
+          { isEn }
+        );
+      }
+      return makeHookResult(body, deliveryCtx);
     }
     if (parsed.opts.csv) {
-      return makeHookResult(
-        `\`\`\`csv\n${formatStatsCsv(report, { limit: parsed.opts.limit }).trimEnd()}\n\`\`\``,
-        deliveryCtx
-      );
+      const csvText = formatStatsCsv(report, { limit: parsed.opts.limit }).trimEnd();
+      return makeHookResult(`\`\`\`csv\n${csvText}\n\`\`\``, deliveryCtx);
     }
     return makeHookResult(
       renderStatsMarkdown(report, { config, limit: parsed.opts.limit }),
@@ -445,13 +332,14 @@ export async function handlePreInvocationHook(payload, { env = process.env, nowM
   }
 
   if (parsed.command === "doctor") {
-    const { resolveColorLevel } = await import("./ansi.js");
-    const { getStateFilePath } = await import("./state.js");
-    const { resolveTheme } = await import("./theme.js");
+    const [{ resolveColorLevel }, { getStateFilePath }, { resolveTheme }] = await Promise.all([
+      import("./ansi.js"),
+      import("./state.js"),
+      import("./theme.js"),
+    ]);
     const theme = resolveTheme(config.theme, config.colors, config.noColor);
     const effectiveColor = resolveColorLevel(config, theme, env);
     const statePath = getStateFilePath(env);
-    const isEn = config.lang === "en";
     const md = [
       `### ✦ agy-deck doctor`,
       "",
@@ -465,7 +353,6 @@ export async function handlePreInvocationHook(payload, { env = process.env, nowM
   }
 
   if (parsed.command === "hook") {
-    const isEn = config.lang === "en";
     if (!parsed.opts.mode) {
       const md = [
         `### ✦ agy-deck hook`,
@@ -493,7 +380,6 @@ export async function handlePreInvocationHook(payload, { env = process.env, nowM
   }
 
   if (parsed.command === "set" || parsed.command === "unset") {
-    const isEn = config.lang === "en";
     const res = writeConfigSetting({
       env,
       key: parsed.opts.key,
@@ -535,16 +421,22 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8").trim();
 }
 
-function isMainEntry(metaUrl) {
-  if (!process.argv[1]) return false;
-  const selfPath = fileURLToPath(metaUrl);
-  const argvPath = path.resolve(process.argv[1]);
-  if (argvPath === selfPath) return true;
+export function pathsReferToSameFile(argvPath, selfPath, { platform = process.platform } = {}) {
+  if (!argvPath || !selfPath) return false;
+  const norm = (p) => (platform === "win32" ? p.toLowerCase() : p);
+  const resolvedArgv = path.resolve(argvPath);
+  const resolvedSelf = path.resolve(selfPath);
+  if (norm(resolvedArgv) === norm(resolvedSelf)) return true;
   try {
-    return fs.realpathSync(argvPath) === fs.realpathSync(selfPath);
+    return norm(fs.realpathSync(resolvedArgv)) === norm(fs.realpathSync(resolvedSelf));
   } catch {
     return false;
   }
+}
+
+function isMainEntry(metaUrl) {
+  if (!process.argv[1]) return false;
+  return pathsReferToSameFile(process.argv[1], fileURLToPath(metaUrl));
 }
 
 if (isMainEntry(import.meta.url)) {

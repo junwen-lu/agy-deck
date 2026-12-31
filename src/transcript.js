@@ -150,6 +150,7 @@ export function createTranscriptState(seed = null) {
       totalCacheRead: typeof seed.totalCacheRead === "number" ? seed.totalCacheRead : 0,
       turnCount,
       sessionUsage: cloneUsageTotals(seed.sessionUsage),
+      lastSeenModel: typeof seed.lastSeenModel === "string" ? seed.lastSeenModel : null,
       turns,
       pendingToolPlanner: pending,
       compactedSincePrevTurn: Boolean(seed.compactedSincePrevTurn),
@@ -163,6 +164,7 @@ export function createTranscriptState(seed = null) {
     totalCacheRead: 0,
     turnCount: 0,
     sessionUsage: emptyUsageTotals(),
+    lastSeenModel: null,
     turns: [],
     pendingToolPlanner: null,
     compactedSincePrevTurn: false,
@@ -216,6 +218,30 @@ export function feedTranscriptLines(acc, lines, isFileStart = false) {
 
     if (entry.type === "CHECKPOINT" || entry.type === "CONTEXT_COMPACTION") {
       acc.pendingToolPlanner = null;
+      const cpIn = getNumber(entry, "input_tokens", "prompt_tokens");
+      const cpCacheRead = getNumber(entry, "cache_read_tokens", "cache_read_input_tokens");
+      const cpCacheCreate = getNumber(
+        entry,
+        "cache_creation_tokens",
+        "cache_creation_input_tokens"
+      );
+      const cpOut = getNumber(entry, "output_tokens", "completion_tokens");
+      const cpPrompt = cpIn + cpCacheRead + cpCacheCreate;
+      if (cpPrompt > 0 || cpOut > 0) {
+        const rawCpModel = typeof entry.model === "string" ? entry.model.trim() : "";
+        const cpModel = rawCpModel || acc.lastSeenModel || null;
+        if (rawCpModel) acc.lastSeenModel = rawCpModel;
+        addUsage(acc.sessionUsage, cpModel, {
+          inputTokens: cpIn,
+          cacheReadTokens: cpCacheRead,
+          cacheCreateTokens: cpCacheCreate,
+          outputTokens: cpOut,
+        });
+        if (cpPrompt > 0) {
+          acc.totalInput += cpPrompt;
+          acc.totalCacheRead += cpCacheRead;
+        }
+      }
       if (currentTurn) {
         currentTurn.compacted = true;
         currentTurn.postCompactStartTokens = null;
@@ -256,15 +282,17 @@ export function feedTranscriptLines(acc, lines, isFileStart = false) {
 
     if (entry.type === "PLANNER_RESPONSE") {
       acc.pendingToolPlanner = null;
-      const inputTokens = getNumber(entry, "input_tokens");
+      const inputTokens = getNumber(entry, "input_tokens", "prompt_tokens");
       const cacheReadTokens = getNumber(entry, "cache_read_tokens", "cache_read_input_tokens");
       const cacheCreateTokens = getNumber(
         entry,
         "cache_creation_tokens",
         "cache_creation_input_tokens"
       );
-      const outputTokens = getNumber(entry, "output_tokens");
-      const modelName = typeof entry.model === "string" ? entry.model : null;
+      const outputTokens = getNumber(entry, "output_tokens", "completion_tokens");
+      const rawModel = typeof entry.model === "string" ? entry.model.trim() : "";
+      const modelName = rawModel || acc.lastSeenModel || null;
+      if (rawModel) acc.lastSeenModel = rawModel;
 
       const promptTotal = inputTokens + cacheReadTokens + cacheCreateTokens;
       if (promptTotal > 0 || outputTokens > 0) {
@@ -369,6 +397,7 @@ export function finalizeTranscriptState(acc, { maxRecentTurns = null } = {}) {
     totalInput: acc.totalInput,
     totalCacheRead: acc.totalCacheRead,
     sessionUsage: acc.sessionUsage,
+    lastSeenModel: acc.lastSeenModel ?? null,
     turns,
     pendingToolPlanner,
     compactedSincePrevTurn: acc.compactedSincePrevTurn,
@@ -702,9 +731,20 @@ export function analyzeTranscriptFile(transcriptPath, cacheEntry = null) {
       cacheEntry.parsed.schemaVersion === PARSED_SCHEMA_VERSION
   );
 
-  // Fast path 1: unchanged file metadata -> return cached immediately.
-  if (hasValidCache && cacheEntry.mtimeMs === stat.mtimeMs && cacheEntry.size === stat.size) {
-    return { parsed: cacheEntry.parsed, cache: cacheEntry, changed: false };
+  // Fast path 1: unchanged file metadata (or touched mtime with identical size/offset) -> return cached immediately.
+  if (
+    hasValidCache &&
+    cacheEntry.size === stat.size &&
+    (cacheEntry.mtimeMs === stat.mtimeMs || cacheEntry.byteOffset === stat.size)
+  ) {
+    if (cacheEntry.mtimeMs === stat.mtimeMs) {
+      return { parsed: cacheEntry.parsed, cache: cacheEntry, changed: false };
+    }
+    return {
+      parsed: cacheEntry.parsed,
+      cache: { ...cacheEntry, mtimeMs: stat.mtimeMs },
+      changed: true,
+    };
   }
 
   // Fast path 2: append-only growth on the same inode -> read only newly appended bytes.

@@ -31,19 +31,19 @@ npm run doctor
 
 | Layer | Modules | May Statically Import |
 | :--- | :--- | :--- |
-| **L0 — Primitives** | `ansi.js`, `format.js`, `fs-utils.js`, `pricing.js`, `theme.js`, `demo.js` | Node built-ins only (0 local `src/` deps) |
+| **L0 — Primitives** | `ansi.js`, `format.js`, `fs-utils.js`, `pricing.js`, `theme.js`, `demo.js`, `stats-args.js` | Node built-ins only (0 local `src/` deps) |
 | **L1 — Core Services** | `config.js`, `state.js`, `transcript.js`, `setup.js` | L0 |
-| **L2 — Domain & Render** | `quota.js`, `render.js` | L0 – L1 |
-| **L3 — Payload Engine** | `parse-core.js` | L0 – L2 |
+| **L2 — Domain & Render** | `quota.js`, `render.js`, `stats-core.js`, `stats-render.js` | L0 – L1 |
+| **L3 — Pipelines & TUI** | `parse-core.js`, `stats-tui.js` | L0 – L2 |
 | **L4 — Adapters & Compat** | `live.js`, `parse.js`, `stats.js` | L0 – L3 |
 | **L5 — CLI Entrypoints** | `commands.js`, `hook.js`, `index.js` | L0 – L4 (dynamic imports for lazy subcommands) |
 
-- When adding a new module in `src/`, register its layer in `scripts/check.js` and document it in `AGENTS.md` and both READMEs.
-- Keep public exports backward compatible (`src/parse.js` re-exports `parse-core.js` + `demo.js`; `src/render.js` re-exports `format.js` formatters).
+- When adding a new module in `src/`, register its layer in `scripts/check.js` and document it in `.agents/rules/dev-guidelines.md` and both READMEs.
+- Keep public exports backward compatible (`src/parse.js` re-exports `parse-core.js` + `demo.js`; `src/stats.js` re-exports `stats-args.js` + `stats-core.js` + `stats-render.js` + `stats-tui.js`; `src/render.js` re-exports `format.js` formatters).
 
 ### 3. `stdin` Hot-Path & Fail-Open Contract
 - `agy` invokes `src/index.js` on every statusline refresh (up to ~3Hz, 5s hard kill).
-- **Hot-path isolation**: `src/index.js` MUST NEVER statically (directly or transitively) pull in `commands.js`, `hook.js`, `setup.js`, `live.js`, `demo.js`, `parse.js`, `stats.js`, or `node:readline*`.
+- **Hot-path isolation**: `src/index.js` MUST NEVER statically (directly or transitively) pull in `commands.js`, `hook.js`, `setup.js`, `live.js`, `demo.js`, `parse.js`, `stats*.js`, or `node:readline*`. `src/hook.js` may only statically import pure L0 `stats-args.js`.
 - **Fail-open**: Missing fields, malformed JSON, absent transcript files, or unwritable cache directories must never crash the statusline — always emit clean fallback output.
 - **Idle I/O restraint**: Avoid unnecessary disk writes or subprocess spawns when state has not changed.
 

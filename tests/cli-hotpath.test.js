@@ -316,7 +316,18 @@ test("src/index.js static import hygiene keeps non-hot-path modules out of the s
     }
   }
   const reachableFiles = [...visited].map((p) => path.basename(p)).sort();
-  for (const coldFile of ["demo.js", "commands.js", "setup.js", "live.js", "parse.js"]) {
+  for (const coldFile of [
+    "demo.js",
+    "commands.js",
+    "setup.js",
+    "live.js",
+    "parse.js",
+    "stats.js",
+    "stats-args.js",
+    "stats-core.js",
+    "stats-render.js",
+    "stats-tui.js",
+  ]) {
     assert.ok(
       !reachableFiles.includes(coldFile),
       `Cold module ${coldFile} must not be statically reachable from src/index.js (got: ${reachableFiles.join(", ")})`
@@ -326,17 +337,26 @@ test("src/index.js static import hygiene keeps non-hot-path modules out of the s
   // Must dynamically import ./commands.js on demand
   assert.match(indexSrc, /await\s+import\(\s*["']\.\/commands\.js["']\s*\)/);
 
-  // src/commands.js should also lazy-load ./setup.js only on init/uninstall
+  // src/commands.js should lazy-load heavy subcommand engines (setup, demo, live, parse-core, render, stats-*)
   const commandsSrc = fs.readFileSync(path.join(SRC_DIR, "commands.js"), "utf8");
-  const commandsStaticImports = [
-    ...commandsSrc.matchAll(/^\s*import\b[^;\n]*?\bfrom\s+["']([^"']+)["']/gm),
-  ].map((m) => m[1]);
-  assert.ok(!commandsStaticImports.includes("./setup.js"), "commands.js should lazy-import ./setup.js");
+  const { staticSpecifiers: commandsStaticImports } = extractImportSpecifiers(commandsSrc);
+  for (const lazyMod of ["./setup.js", "./demo.js", "./live.js", "./parse-core.js", "./render.js", "./stats.js"]) {
+    assert.ok(
+      !commandsStaticImports.includes(lazyMod),
+      `commands.js should lazy-import ${lazyMod}`
+    );
+  }
   assert.ok(
     !commandsStaticImports.some((m) => m.includes("readline")),
     "commands.js must not statically import readline"
   );
   assert.match(commandsSrc, /await\s+import\(\s*["']\.\/setup\.js["']\s*\)/);
+
+  // src/hook.js static local imports stay strictly confined to pure L0 ./stats-args.js
+  const hookSrc = fs.readFileSync(path.join(SRC_DIR, "hook.js"), "utf8");
+  const { staticSpecifiers: hookStaticImports } = extractImportSpecifiers(hookSrc);
+  const hookLocalStatic = hookStaticImports.filter((s) => s.startsWith("./"));
+  assert.deepEqual(hookLocalStatic, ["./stats-args.js"]);
 });
 
 test("end-to-end CLI smoke tests cover stdin hot path and lazy-loaded subcommands", () => {
@@ -518,10 +538,17 @@ test("scripts/check.js passes on this repo and catches hygiene, layering, manife
     );
     fs.writeFileSync(path.join(tmpDir, "src/config.js"), "export const cfg = 1;\n", "utf8");
     fs.writeFileSync(path.join(tmpDir, "src/demo.js"), "export const d = 1;\n", "utf8");
-    // Missing shebang + hot-path cold module leak (index.js -> demo.js)
+    // Missing shebang + hot-path cold module leak (index.js -> demo.js) + root AGENTS.md + broken hook.js static import
     fs.writeFileSync(
       path.join(tmpDir, "src/index.js"),
       'import "./demo.js";\nconsole.log("ok");\n',
+      "utf8"
+    );
+    fs.writeFileSync(path.join(tmpDir, "src/hook.js"), 'import "./config.js";\n', "utf8");
+    fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), "# forbidden root rule\n", "utf8");
+    fs.writeFileSync(
+      path.join(tmpDir, "hooks.json"),
+      `${JSON.stringify({ bad: { FakeEvent: [{ type: "command", command: "node ./src/missing.js" }] } }, null, 2)}\n`,
       "utf8"
     );
 
@@ -536,6 +563,10 @@ test("scripts/check.js passes on this repo and catches hygiene, layering, manife
     assert.match(joined, /\[layers\] src\/ansi\.js \(L0\) must not statically import src\/config\.js \(L1\)/);
     assert.match(joined, /\[shebang\] src\/index\.js/);
     assert.match(joined, /\[hot-path\] src\/index\.js transitively statically imports cold module src\/demo\.js/);
+    assert.match(joined, /\[hot-path\] src\/hook\.js must not statically import src\/config\.js/);
+    assert.match(joined, /\[plugin\] root AGENTS\.md triggers/);
+    assert.match(joined, /\[manifest\] hooks\.json unknown event "FakeEvent"/);
+    assert.match(joined, /\[manifest\] hooks\.json command script missing: "\.\/src\/missing\.js"/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
